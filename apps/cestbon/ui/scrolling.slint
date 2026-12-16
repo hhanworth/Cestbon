@@ -1,0 +1,183 @@
+import { Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+
+// 滚动条覆盖内容边缘，显示与拖动均不改变内容坐标和列宽。
+component ScrollThumb inherits Rectangle {
+    in property <bool> horizontal;
+    in property <length> extent;
+    in property <length> viewport;
+    in-out property <length> position;
+    in property <bool> reveal: true;
+    in property <bool> subdued;
+    in property <color> ink;
+    callback dragged();
+    private property <length> span: root.horizontal ? root.width : root.height;
+    private property <length> thumb-size: min(root.span - 4px,max(24px,root.span * root.viewport / max(1px,root.extent)));
+    private property <length> travel: max(1px,root.span - root.thumb-size - 4px);
+    private property <length> maximum: max(0px,root.extent - root.viewport);
+    private property <length> start-position;
+    private property <length> start-pointer;
+    opacity: root.reveal || touch.has-hover || touch.pressed ? 1 : 0;
+    animate opacity {duration: Ink.feedback;}
+    Rectangle {
+        x: root.horizontal ? 2px : 1.5px;
+        y: 2px;
+        width: root.horizontal ? root.width - 4px : 11px;
+        height: root.horizontal ? 11px : root.height - 4px;
+        border-radius: 6px;
+        background: root.ink.with-alpha(0.045);
+    }
+    Rectangle {
+        x: root.horizontal ? 2px + root.travel * clamp(-root.position / max(1px,root.maximum),0,1) : 1.5px;
+        y: root.horizontal ? 2px : 2px + root.travel * clamp(-root.position / max(1px,root.maximum),0,1);
+        width: root.horizontal ? root.thumb-size : 11px;
+        height: root.horizontal ? 11px : root.thumb-size;
+        border-radius: 6px;
+        background: root.ink.with-alpha(touch.pressed ? 0.78 : touch.has-hover ? 0.67 : root.subdued ? 0.21 : 0.57);
+        animate background {duration: Ink.feedback; easing: ease-out;}
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.start-position = root.position;
+                root.start-pointer = root.horizontal ? self.mouse-x : self.mouse-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                let pointer = root.horizontal ? self.mouse-x : self.mouse-y;
+                root.dragged();
+                root.position = clamp(root.start-position - (pointer - root.start-pointer) * root.maximum / root.travel,-root.maximum,0px);
+            }
+        }
+    }
+}
+
+export component ScrollView inherits Rectangle {
+    in property <bool> enabled: true;
+    out property <length> visible-width: root.width;
+    out property <length> visible-height: root.height;
+    in-out property <length> content-width <=> viewport.content-width;
+    in-out property <length> content-height <=> viewport.content-height;
+    in-out property <length> content-x <=> viewport.content-x;
+    in-out property <length> content-y <=> viewport.content-y;
+    in property <bool> mouse-drag-pan-enabled <=> viewport.mouse-drag-pan-enabled;
+    in property <ScrollBarPolicy> horizontal-scrollbar-policy: as-needed;
+    in property <ScrollBarPolicy> vertical-scrollbar-policy: as-needed;
+    in property <length> vertical-scrollbar-inset-right;
+    in property <length> vertical-scrollbar-inset-top;
+    in property <length> vertical-scrollbar-inset-bottom;
+    in property <length> horizontal-scrollbar-inset-bottom;
+    in property <bool> subdued-scrollbars;
+    in property <color> scrollbar-ink: Ink.text;
+    in property <bool> page-buttons;
+    in property <bool> shelf-buttons;
+    in property <bool> shelf-hovered;
+    in property <length> shelf-leading-inset;
+    in property <length> shelf-trailing-inset;
+    in property <string> page-label;
+    in property <length> page-step: root.width * 0.85;
+    in property <length> page-button-y: (root.height - 44px) / 2;
+    in property <bool> reflowing;
+    animate content-x { duration: root.reflowing || !root.page-buttons || Ink.reduced-motion ? 0ms : root.shelf-buttons ? 400ms : Ink.transit; easing: cubic-bezier(0.42, 0, 0.25, 1); }
+    callback scrolled();
+    private property <bool> scrolling;
+    min-width: 1px; min-height: 1px;
+    horizontal-stretch: 1; vertical-stretch: 1;
+    clip: true;
+    viewport := Flickable {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        interactive: root.enabled;
+        mouse-drag-pan-enabled: false;
+        flicked => {root.scrolling = true;root.scrolled();}
+        @children
+    }
+    Timer {interval: 800ms; running: root.scrolling; triggered => {root.scrolling = false;}}
+    if root.vertical-scrollbar-policy == always-on || (root.vertical-scrollbar-policy == as-needed && root.content-height > root.height): ScrollThumb {
+        x: root.width - root.vertical-scrollbar-inset-right - 15px; y: root.vertical-scrollbar-inset-top;
+        width: 14px; height: max(0px, root.height - root.vertical-scrollbar-inset-top - root.vertical-scrollbar-inset-bottom);
+        extent: root.content-height; viewport: root.height; position <=> root.content-y;
+        reveal: root.scrolling || root.vertical-scrollbar-policy == always-on;
+        subdued: root.subdued-scrollbars; ink: root.scrollbar-ink;
+        dragged => {root.scrolled();}
+    }
+    if !root.page-buttons && (root.horizontal-scrollbar-policy == always-on || (root.horizontal-scrollbar-policy == as-needed && root.content-width > root.width)): ScrollThumb {
+        y: root.height - 15px - root.horizontal-scrollbar-inset-bottom; height: 15px;
+        width: root.width - (root.vertical-scrollbar-policy == always-on ? 18px : 0px);
+        horizontal: true; extent: root.content-width; viewport: root.width; position <=> root.content-x;
+        reveal: root.scrolling || root.horizontal-scrollbar-policy == always-on;
+        subdued: root.subdued-scrollbars; ink: root.scrollbar-ink;
+    }
+    for forward in [false,true]: turn := Pressable {
+        visible: root.page-buttons && (forward ? root.content-width + root.content-x > root.width + 1px : root.content-x < -1px);
+        enabled: self.visible;
+        x: forward ? root.width - self.width - root.shelf-trailing-inset - (root.shelf-buttons ? 20px : 0px) : max(0px, root.shelf-leading-inset - 12px);
+        y: max(0px, root.page-button-y);
+        width: root.shelf-buttons ? 28px : 24px;
+        height: root.shelf-buttons ? 52px : 44px;
+        border-radius: self.width / 2;
+        accessible-label: (forward ? "下一组：" : "上一组：") + root.page-label;
+        background: root.shelf-buttons && Ink.native-glass && !Ink.reduced-transparency
+            ? (Ink.light-theme ? #ffffff48 : #261f195c)
+            : (Ink.light-theme ? #f5f5f5ea : #363636ea);
+        backdrop-blur: Ink.native-glass && !Ink.reduced-transparency ? (root.shelf-buttons ? 28px : 16px) : 0px;
+        opacity: self.held || self.hovered || self.focused || root.shelf-hovered ? 1 : root.shelf-buttons ? 0 : 0.78;
+        animate opacity { duration: Ink.reduced-motion ? 0ms : root.shelf-hovered ? 210ms : 140ms; easing: ease-out; }
+        if root.shelf-buttons: Path {
+            x: 8px; y: 8px; width: 12px; height: 36px; viewbox-width: 12; viewbox-height: 36;
+            stroke: Ink.text.with-alpha(turn.held ? 0.52 : Ink.light-theme ? 0.78 : 0.94);
+            stroke-width: 2.6px; stroke-line-join: round; stroke-line-cap: round;
+            commands: forward ? "M3 2L9 18L3 34" : "M9 2L3 18L9 34";
+        }
+        if !root.shelf-buttons: Icon { x: 7px; y: 15px; width: 10px; height: 14px; glyph: forward ? Glyph.chevron-right : Glyph.back; ink: Ink.text; }
+        activate => { root.content-x = clamp(root.content-x + (forward ? -root.page-step : root.page-step),min(0px,root.width - root.content-width),0px); root.scrolled(); }
+    }
+}
+
+export component ListView inherits ScrollView {
+    accessible-role: list;
+    accessible-orientation: vertical;
+    public function reveal-row(row: int, row-height: length) {
+        let top = row * row-height;
+        if top < -root.content-y { root.content-y = -top; }
+        else if top + row-height > -root.content-y + root.visible-height {
+            root.content-y = root.visible-height - top - row-height;
+        }
+    }
+
+}
+
+// 固定行距的列表和网格。只在跨越行边界时更新装载区间，保留相邻行，
+// 让焦点、菜单和拖放都继续关联原来的曲目。总高度不依赖已创建的子项。
+export component WindowedRows inherits Rectangle {
+    in property <int> total;
+    in property <int> columns: 1;
+    in property <int> lines: 10;
+    in property <length> pitch;
+    in property <length> viewport-top;
+    in property <length> viewport-height;
+    private property <length> offset: root.viewport-top - self.absolute-position.y;
+    private property <length> margin: min(200px, root.pitch * 2);
+    private property <length> segment: max(1px, root.pitch * root.lines);
+    private property <int> start: floor((root.offset - root.margin) / root.segment);
+    private property <int> end: ceil((root.offset + root.viewport-height + root.margin) / root.segment);
+    out property <int> groups: ceil(root.total / (root.columns * root.lines));
+    public pure function count(group: int) -> int {
+        return group >= root.start && group < root.end
+            ? clamp(root.total - group * root.lines * root.columns, 0, root.lines * root.columns) : 0;
+    }
+    height: ceil(root.total / root.columns) * root.pitch;
+    @children
+}
+
+export component RowBand inherits Rectangle {
+    in property <int> band;
+    in property <int> columns: 1;
+    in property <int> lines: 10;
+    in property <length> pitch;
+    out property <int> first: root.band * root.lines * root.columns;
+    x: 0px; y: root.band * root.lines * root.pitch;
+    width: 100%; height: root.lines * root.pitch;
+    clip: true;
+    @children
+}

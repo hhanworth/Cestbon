@@ -1,0 +1,106 @@
+[workspace]
+members = [
+    "apps/cestbon",
+    "crates/cestbon-application",
+    "crates/cestbon-config",
+    "crates/cestbon-domain",
+    "crates/cestbon-library",
+    "crates/cestbon-persistence",
+    "crates/cestbon-playback",
+    "crates/cestbon-mpris",
+    "crates/cestbon-audio",
+    "crates/cestbon-lyrics",
+    "crates/cestbon-visualization",
+    "crates/cestbon-apple-catalog",
+    "crates/cestbon-token",
+    "crates/cestbon-bridge",
+    "crates/cestbon-apple-native",
+]
+resolver = "3"
+
+[workspace.package]
+license = "GPL-3.0-only"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+i-slint-renderer-femtovg = "=1.19.1"
+fastrand = "=2.5.0"
+rubato = { version = "=5.1.0", default-features = false }
+audioadapter-buffers = "=5.1.0"
+roxmltree = "=0.21.2"
+libloading = "=0.8.9"
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
+html5gum = "=0.9.2"
+httpdate = "=1.0.3"
+flate2 = "=1.1.11"
+base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
+cestbon-application = { path = "crates/cestbon-application" }
+cestbon-config = { path = "crates/cestbon-config" }
+cestbon-domain = { path = "crates/cestbon-domain" }
+cestbon-library = { path = "crates/cestbon-library" }
+cestbon-persistence = { path = "crates/cestbon-persistence" }
+cestbon-playback = { path = "crates/cestbon-playback" }
+cestbon-audio = { path = "crates/cestbon-audio" }
+cestbon-lyrics = { path = "crates/cestbon-lyrics" }
+cestbon-mpris = { path = "crates/cestbon-mpris" }
+cestbon-visualization = { path = "crates/cestbon-visualization" }
+cpal = { version = "=0.18.2", features = ["pipewire"] }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }
+futures-util = { version = "=0.3.34", default-features = false }
+ashpd = { version = "=0.14.3", default-features = true, features = ["file_chooser"] }
+reqwest = { version = "=0.13.5", default-features = true, features = ["json", "query"] }
+serde_json = "=1.0.154"
+url = "=2.5.9"
+lofty = "=0.25.5"
+zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "sync"] }
+toml = "=1.2.3"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.22", features = ["env-filter", "fmt"] }
+slint = { version = "=1.19.1", default-features = false, features = [
+    "accessibility",
+    "backend-winit",
+    "compat-1-2",
+    "renderer-femtovg",
+    "renderer-software",
+] }
+slint-build = "=1.19.1"
+symphonia = { version = "=0.6.1", default-features = false, features = ["wav", "pcm", "flac", "mp3", "isomp4", "aac", "alac"] }
+
+[patch.crates-io]
+softbuffer = { path = "vendor/softbuffer" }
+femtovg = { path = "vendor/femtovg" }
+i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }
+
+# 开发构建也用于日常播放。优化 Slint 的布局、字形绘制和逐帧生成的界面代码，保留断言。
+[profile.dev.package.i-slint-core]
+opt-level = 2
+
+[profile.dev.package.i-slint-renderer-femtovg]
+opt-level = 2
+
+[profile.dev.package.femtovg]
+opt-level = 2
+
+[profile.dev.package.cestbon]
+opt-level = 1
+debug = 1
+
+[profile.dev.package.parley]
+opt-level = 2
+
+[profile.dev.package.harfrust]
+opt-level = 2
+
+[profile.dev.package.skrifa]
+opt-level = 2
+
+[profile.dev.package.read-fonts]
+opt-level = 2
+
+# Keep the system package build separate from the standalone release binary.
+[profile.dist]
+inherits = "release"

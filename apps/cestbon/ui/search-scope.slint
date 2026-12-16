@@ -1,0 +1,155 @@
+import { Caption, Ink, Pressable } from "components.slint";
+
+component ScopeSegment inherits Pressable {
+    in property <string> label;
+    in property <bool> selected;
+    out property <length> natural-width: caption.preferred-width + 18px;
+    preferred-width: root.natural-width;
+    height: 28px;
+    border-radius: 14px;
+    accessible-label: "搜索范围：" + root.label;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    caption := Caption {
+        text: root.label; color: Ink.text; font-size: 13px; font-weight: 500;
+        horizontal-alignment: center; overflow: clip;
+    }
+}
+
+// The gesture belongs to the whole segmented control; the lens travels between targets.
+export component SearchScope inherits Rectangle {
+    in-out property <int> selected;
+    out property <length> natural-width: catalog.natural-width + library.natural-width + 12px;
+    callback committed();
+    private property <bool> tracking;
+    private property <bool> dragging;
+    private property <bool> keyboard-pulse;
+    private property <length> start-x;
+    private property <length> origin-center;
+    private property <int> drag-index: root.drag-center < (root.first-center + root.second-center) / 2 ? 0 : 1;
+    private property <length> drag-center;
+    private property <length> drag-y;
+    private property <length> pull-x;
+    private property <length> first-center: 4px + catalog.natural-width / 2;
+    private property <length> second-x: 8px + catalog.natural-width;
+    private property <length> second-center: root.second-x + library.natural-width / 2;
+    private property <int> pointer-index: gesture.mouse-x < root.second-x - 2px ? 0 : 1;
+    private property <int> hover-index: gesture.has-hover && !root.tracking && !root.keyboard-pulse && root.pressure < 0.1 ? root.pointer-index : -1;
+    private property <float> pressure: root.tracking ? 1 : root.keyboard-pulse ? 0.35 : 0;
+    private property <float> expansion: Ink.reduced-motion ? 0 : root.pressure;
+    private property <length> center: root.tracking ? root.drag-center : root.selected == 0 ? root.first-center : root.second-center;
+    private property <length> lens-width: (root.tracking ? root.drag-index : root.selected) == 0 ? catalog.natural-width : library.natural-width;
+    private property <length> offset-x: root.tracking ? root.pull-x : 0px;
+    private property <length> offset-y: root.tracking ? root.drag-y : 0px;
+    private property <length> selection-x: root.selected == 0 ? 4px : root.second-x;
+    private property <length> selection-width: root.selected == 0 ? catalog.natural-width : library.natural-width;
+    animate pressure { duration: Ink.reduced-motion ? 0ms : root.tracking ? 280ms : root.keyboard-pulse ? 90ms : 260ms; easing: ease-out; }
+    animate lens-width { duration: Ink.reduced-motion ? 0ms : 210ms; easing: ease-out; }
+    animate center, offset-x, offset-y { duration: Ink.reduced-motion || root.dragging ? 0ms : 220ms; easing: ease-out; }
+    animate selection-x, selection-width { duration: Ink.reduced-motion ? 0ms : 220ms; easing: ease-out; }
+    Timer {
+        interval: 90ms;
+        running: root.keyboard-pulse;
+        triggered => { root.keyboard-pulse = false; }
+    }
+    function choose(index:int) { root.selected = index; root.committed(); }
+    function activate-segment(index:int) {
+        root.keyboard-pulse = !Ink.reduced-motion;
+        root.choose(index);
+    }
+    preferred-width: root.natural-width;
+    width: root.natural-width;
+    height: 36px;
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        border-radius: 18px;
+        backdrop-blur: Ink.reduced-transparency ? 0px : 16px;
+        background: Ink.reduced-transparency ? (Ink.light-theme ? #f8f8f8 : #3a373f)
+            : Ink.native-glass ? (Ink.light-theme ? transparent : gesture.has-hover || root.tracking || root.pressure > 0.1 ? #6c627066 : #58556166)
+            : Ink.light-theme ? #ffffffbc : #3a373fcc;
+        animate background { duration: Ink.feedback; easing: ease-out; }
+        border-width: 0.5px;
+        border-color: Ink.light-theme ? #0000001a : #ffffff33;
+    }
+    selection := Rectangle {
+        x: root.selection-x; y: 4px; width: root.selection-width; height: 28px; border-radius: 14px;
+        background: (Ink.light-theme ? #000000 : #ffffff).with-alpha(0.10 * (1 - root.pressure));
+    }
+    for index in [0,1]: Rectangle {
+        x: index == 0 ? 4px : root.second-x; y: 4px;
+        width: index == 0 ? catalog.natural-width : library.natural-width;
+        height: 28px; border-radius: 14px;
+        background: Ink.light-theme ? #000000 : #ffffff;
+        opacity: root.hover-index != index ? 0
+            : Ink.light-theme ? (root.selected == index ? 0.10 : 0.055)
+            : root.selected == index ? 0.24 : 0.10;
+        animate opacity { duration: Ink.feedback; easing: ease-out; }
+    }
+    catalog := ScopeSegment {
+        x: 4px; y: 4px; width: self.natural-width;
+        label: "cestbon"; selected: root.selected == 0;
+        activate => { root.activate-segment(0); }
+    }
+    library := ScopeSegment {
+        x: root.second-x; y: 4px; width: self.natural-width;
+        label: "资料库"; selected: root.selected == 1;
+        activate => { root.activate-segment(1); }
+    }
+    lens := Rectangle {
+        x: root.center - self.width / 2 + root.offset-x;
+        y: 4px - root.expansion * 9px + root.offset-y * root.expansion;
+        width: root.lens-width + root.expansion * 22px; height: 28px + root.expansion * 18px;
+        border-radius: self.height / 2;
+        opacity: root.pressure;
+        backdrop-blur: Ink.native-glass && !Ink.reduced-transparency ? 30px : 0px;
+        background: Ink.reduced-transparency ? Ink.raised.with-alpha(0.12)
+            : Ink.native-glass ? transparent : Ink.light-theme ? @linear-gradient(165deg,#ffffff28,#ffffff04 48%,#ffffff18) : #ffffff03;
+        border-width: 0.8px;
+        border-color: Ink.light-theme ? #b8b8bc : #08070b;
+        drop-shadow-blur: Ink.native-glass ? 0px : 5px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: Ink.light-theme ? #00000016 : #00000030;
+        Rectangle {
+            x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+            border-radius: self.height / 2; border-width: 0.5px;
+            background: Ink.light-theme && !Ink.reduced-transparency
+                ? @linear-gradient(180deg, transparent, #0000000d 20%, #0000000d 25%, transparent 55%, #ffffff38 85%, #ffffff38)
+                : transparent;
+            border-color: Ink.reduced-transparency ? transparent
+                : Ink.light-theme ? @linear-gradient(100deg,#ffffffec,#ffffff70 50%,#ffffffd0)
+                : @linear-gradient(100deg,#ffffff30,#ffffff08 50%,#ffffff26);
+        }
+    }
+    gesture := TouchArea {
+        mouse-cursor: default;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                root.start-x = self.mouse-x;
+                root.origin-center = root.pointer-index == 0 ? root.first-center : root.second-center;
+                root.drag-center = root.origin-center;
+                root.drag-y = 0px; root.pull-x = 0px;
+                root.dragging = false; root.keyboard-pulse = false;
+                root.tracking = true;
+            }
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && root.tracking {
+                let tolerance = root.dragging ? 15px : 0px;
+                if self.mouse-x >= 0px && self.mouse-x <= self.width
+                        && self.mouse-y >= -tolerance && self.mouse-y <= self.height + tolerance {
+                    root.choose(root.drag-index);
+                }
+                root.tracking = false; root.dragging = false;
+            }
+            if event.kind == PointerEventKind.cancel { root.tracking = false; root.dragging = false; root.keyboard-pulse = false; }
+        }
+        moved => { if root.tracking {
+            let delta = self.mouse-x - root.start-x;
+            if delta > 3px || delta < -3px { root.dragging = true; }
+            if root.dragging {
+                let desired = root.origin-center + delta;
+                root.drag-center = clamp(desired,root.first-center,root.second-center);
+                root.pull-x = Ink.reduced-motion ? 0px : clamp((desired - root.drag-center) * 0.12,-4px,4px);
+            }
+            root.drag-y = Ink.reduced-motion ? 0px : clamp((self.mouse-y - self.height / 2) * 0.10,-2px,2px);
+        } }
+    }
+}

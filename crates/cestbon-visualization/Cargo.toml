@@ -1,0 +1,10 @@
+[package]
+name = "cestbon-visualization"
+description = "Bounded PCM spectrum analysis for Cestbon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustfft = "=6.4.1"

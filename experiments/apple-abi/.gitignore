@@ -1,0 +1,2 @@
+# Keep local runtime state and untracked build outputs out of Git.
+/runtime/

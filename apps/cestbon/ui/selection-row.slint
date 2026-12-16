@@ -1,0 +1,53 @@
+import { Ink } from "components.slint";
+
+// 行内操作保持独立命中；单击选择，双击或键盘激活。
+export component SelectionRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> can-activate: true;
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> held: touch.pressed;
+    private property <bool> pointer-focus;
+    out property <bool> focused: focus.has-focus && !root.pointer-focus;
+    callback select();
+    callback activate();
+    callback context(Point);
+    forward-focus: focus;
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.select(); }
+    border-width: 1px;
+    border-color: root.focused ? Ink.focus : transparent;
+    animate background { duration: Ink.feedback; }
+    focus := FocusScope {
+        width: 0px;
+        focus-changed-event => {
+            if self.has-focus {
+                if !root.pointer-focus { root.select(); }
+            } else { root.pointer-focus = false; }
+        }
+        key-pressed(event) => {
+            root.pointer-focus = false;
+            if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                root.context({x: root.absolute-position.x + 10px, y: root.absolute-position.y + root.height / 2});
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat && root.can-activate { root.activate(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.context({x: root.absolute-position.x + self.mouse-x, y: root.absolute-position.y + self.mouse-y});
+            }
+        }
+        clicked => { root.pointer-focus = true; focus.focus(); root.select(); }
+        double-clicked => { if root.can-activate { root.activate(); } }
+    }
+}

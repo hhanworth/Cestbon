@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <defs>
+    <linearGradient id="paper" x2="0.8" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#f9dfc4"/><stop offset="1" stop-color="#e4b196"/>
+    </linearGradient>
+    <linearGradient id="ink" x2="0.9" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ff8567"/><stop offset="0.52" stop-color="#f64c56"/><stop offset="1" stop-color="#ab2548"/>
+    </linearGradient>
+    <clipPath id="print"><path d="M12 12h168v150H12z"/></clipPath>
+  </defs>
+  <path fill="url(#paper)" d="M0 0h192v192H0z"/>
+  <g clip-path="url(#print)">
+    <path fill="url(#ink)" d="M12 12h168v150H12z"/>
+    <g fill="none" stroke="#3c2639" stroke-width="6" transform="rotate(-32 94 85)">
+      <ellipse cx="75" cy="52" rx="97" ry="52"/>
+      <ellipse cx="75" cy="52" rx="86" ry="44"/>
+      <ellipse cx="75" cy="52" rx="75" ry="36"/>
+      <ellipse cx="75" cy="52" rx="64" ry="28"/>
+      <ellipse cx="75" cy="52" rx="53" ry="20"/>
+      <ellipse cx="75" cy="52" rx="42" ry="12"/>
+    </g>
+    <path fill="#3c2639" d="M-18 135c46-17 78-1 117-25s64-63 113-66v128H-18z"/>
+    <g fill="none" stroke="#ed856e" stroke-width="2.5">
+      <path d="M-8 142c47-18 83-4 126-33s56-55 81-60"/>
+      <path d="M-8 150c47-18 86-7 130-37s55-53 77-58"/>
+      <path d="M-8 158c47-18 89-10 134-41s54-51 73-56"/>
+    </g>
+  </g>
+  <g fill="#3c2639">
+    <circle cx="17" cy="176" r="5"/><circle cx="29" cy="176" r="5"/>
+    <path d="M144 173h20v2h-20z M138 177h26v2h-26z M171 172h2v8h-2z M176 172h4v8h-4z"/>
+  </g>
+</svg>

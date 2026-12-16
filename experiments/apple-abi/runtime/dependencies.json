@@ -1,0 +1,914 @@
+{
+  "source": "https://github.com/SyngUp/wrapper",
+  "branch": "lite",
+  "commit": "bf6543eea84a9759db2343c53508b9bb7f970b3c",
+  "scope": "local loading and offline ABI calls; redistribution not established",
+  "apk_version": null,
+  "roots": [
+    "libandroidappmusic.so",
+    "libstoreservicescore.so",
+    "libmediaplatform.so",
+    "libCoreLSKD.so"
+  ],
+  "loader_provided": [
+    "libdl.so"
+  ],
+  "libraries": {
+    "libBlocksRuntime.so": [
+      "libdl.so",
+      "libc.so"
+    ],
+    "libCoreADI.so": [
+      "liblog.so",
+      "libdl.so",
+      "libc.so"
+    ],
+    "libCoreFP.so": [
+      "libz.so",
+      "libm.so",
+      "libstdc++.so",
+      "liblog.so",
+      "libdl.so",
+      "libc.so"
+    ],
+    "libCoreFoundation.so": [
+      "libicudata_sv_apple.so",
+      "libicuuc_sv_apple.so",
+      "libicui18n_sv_apple.so",
+      "libcurl.so",
+      "libandroid.so",
+      "libxml2.so",
+      "libBlocksRuntime.so",
+      "libm.so",
+      "libz.so",
+      "libc++_shared.so",
+      "liblog.so",
+      "libdl.so",
+      "libdispatch.so",
+      "libc.so"
+    ],
+    "libCoreLSKD.so": [
+      "libz.so",
+      "libm.so",
+      "libstdc++.so",
+      "liblog.so",
+      "libdl.so",
+      "libc.so"
+    ],
+    "libEGL.so": [
+      "libGLES_trace.so",
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libETC1.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libGLES_trace.so": [
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libstlport.so",
+      "libutils.so"
+    ],
+    "libGLESv1_CM.so": [
+      "libEGL.so",
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libGLESv2.so": [
+      "libEGL.so",
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libLLVM.so": [
+      "libc.so",
+      "libc++.so",
+      "libcutils.so",
+      "libdl.so",
+      "libm.so"
+    ],
+    "libOpenSLES.so": [
+      "libc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libwilhelm.so"
+    ],
+    "libRS.so": [
+      "libEGL.so",
+      "libGLESv1_CM.so",
+      "libGLESv2.so",
+      "libLLVM.so",
+      "libbcc.so",
+      "libbcinfo.so",
+      "libc.so",
+      "libc++.so",
+      "libcutils.so",
+      "libdl.so",
+      "libft2.so",
+      "libgui.so",
+      "liblog.so",
+      "libm.so",
+      "libpng.so",
+      "libsync.so",
+      "libui.so",
+      "libutils.so",
+      "libz.so"
+    ],
+    "libRScpp.so": [
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libstlport.so",
+      "libutils.so",
+      "libz.so"
+    ],
+    "libandroid.so": [
+      "libandroid_runtime.so",
+      "libandroidfw.so",
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "libgui.so",
+      "libinput.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libui.so",
+      "libutils.so"
+    ],
+    "libandroid_runtime.so": [
+      "libEGL.so",
+      "libETC1.so",
+      "libGLESv1_CM.so",
+      "libGLESv2.so",
+      "libandroidfw.so",
+      "libaudioutils.so",
+      "libbinder.so",
+      "libc.so",
+      "libcamera_client.so",
+      "libcamera_metadata.so",
+      "libcrypto.so",
+      "libcutils.so",
+      "libdl.so",
+      "libexpat.so",
+      "libgui.so",
+      "libhardware.so",
+      "libhardware_legacy.so",
+      "libharfbuzz_ng.so",
+      "libhwui.so",
+      "libicui18n.so",
+      "libicuuc.so",
+      "libimg_utils.so",
+      "libinput.so",
+      "libinputflinger.so",
+      "libjpeg.so",
+      "liblog.so",
+      "libm.so",
+      "libmedia.so",
+      "libmemtrack.so",
+      "libminikin.so",
+      "libnativebridge.so",
+      "libnativehelper.so",
+      "libnetd_client.so",
+      "libnetutils.so",
+      "libpdfium.so",
+      "libprocessgroup.so",
+      "libselinux.so",
+      "libskia.so",
+      "libsonivox.so",
+      "libsoundtrigger.so",
+      "libsqlite.so",
+      "libssl.so",
+      "libstdc++.so",
+      "libstlport.so",
+      "libui.so",
+      "libusbhost.so",
+      "libutils.so",
+      "libz.so"
+    ],
+    "libandroidappmusic.so": [
+      "libCoreFoundation.so",
+      "libdispatch.so",
+      "libBlocksRuntime.so",
+      "libicui18n_sv_apple.so",
+      "libicudata_sv_apple.so",
+      "libxml2.so",
+      "libmediaplatform.so",
+      "libstoreservicescore.so",
+      "libCoreFP.so",
+      "libCoreADI.so",
+      "libCoreLSKD.so",
+      "libdaapkit.so",
+      "libmedialibrarycore.so",
+      "libandroid.so",
+      "liblog.so",
+      "libOpenSLES.so",
+      "libz.so",
+      "libm.so",
+      "libc++_shared.so",
+      "libdl.so",
+      "libc.so"
+    ],
+    "libandroidfw.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so",
+      "libz.so"
+    ],
+    "libaudioutils.so": [
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libspeexresampler.so",
+      "libstdc++.so"
+    ],
+    "libbacktrace.so": [
+      "libc.so",
+      "libcutils.so",
+      "libgccdemangle.so",
+      "libm.so",
+      "libstdc++.so",
+      "libstlport.so",
+      "libunwind.so",
+      "libunwind-ptrace.so"
+    ],
+    "libbcc.so": [
+      "libLLVM.so",
+      "libbcinfo.so",
+      "libc.so",
+      "libc++.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libutils.so"
+    ],
+    "libbcinfo.so": [
+      "libLLVM.so",
+      "libc.so",
+      "libc++.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so"
+    ],
+    "libbinder.so": [
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libc++.so": [
+      "libc.so",
+      "libdl.so",
+      "libm.so"
+    ],
+    "libc++_shared.so": [
+      "libc.so",
+      "libdl.so"
+    ],
+    "libc.so": [
+      "libdl.so"
+    ],
+    "libcamera_client.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcamera_metadata.so",
+      "libcutils.so",
+      "libgui.so",
+      "libhardware.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libui.so",
+      "libutils.so"
+    ],
+    "libcamera_metadata.so": [
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libcommon_time_client.so": [
+      "libbinder.so",
+      "libc.so",
+      "libhardware.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libcrypto.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so",
+      "libdl.so"
+    ],
+    "libcurl.so": [
+      "libz.so",
+      "libc.so",
+      "libm.so",
+      "libstdc++.so",
+      "libdl.so"
+    ],
+    "libcutils.so": [
+      "libc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libdaapkit.so": [
+      "libc++_shared.so",
+      "libdl.so",
+      "liblog.so",
+      "libz.so",
+      "libandroid.so",
+      "libc.so",
+      "libm.so"
+    ],
+    "libdispatch.so": [
+      "libBlocksRuntime.so",
+      "libc++_shared.so",
+      "libm.so",
+      "libdl.so",
+      "libc.so"
+    ],
+    "libdrmframework.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libeffects.so": [
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libexpat.so": [
+      "libc.so"
+    ],
+    "libft2.so": [
+      "libc.so",
+      "libm.so",
+      "libpng.so",
+      "libstdc++.so",
+      "libz.so"
+    ],
+    "libgabi++.so": [
+      "libc.so"
+    ],
+    "libgccdemangle.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libgui.so": [
+      "libEGL.so",
+      "libGLESv2.so",
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libsync.so",
+      "libui.so",
+      "libutils.so"
+    ],
+    "libhardware.so": [
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libhardware_legacy.so": [
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libnetutils.so",
+      "libstdc++.so"
+    ],
+    "libharfbuzz_ng.so": [
+      "libc.so",
+      "libcutils.so",
+      "libicui18n.so",
+      "libicuuc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libhwui.so": [
+      "libEGL.so",
+      "libGLESv2.so",
+      "libRS.so",
+      "libRScpp.so",
+      "libc.so",
+      "libcutils.so",
+      "libgui.so",
+      "liblog.so",
+      "libm.so",
+      "libskia.so",
+      "libstdc++.so",
+      "libstlport.so",
+      "libui.so",
+      "libutils.so"
+    ],
+    "libicudata_sv_apple.so": [
+      "libc.so"
+    ],
+    "libicui18n.so": [
+      "libc.so",
+      "libgabi++.so",
+      "libicuuc.so",
+      "libm.so",
+      "libstdc++.so",
+      "libstlport.so"
+    ],
+    "libicui18n_sv_apple.so": [
+      "libc.so",
+      "libicuuc_sv_apple.so",
+      "libicudata_sv_apple.so",
+      "libm.so",
+      "libc++_shared.so",
+      "libdl.so"
+    ],
+    "libicuuc.so": [
+      "libc.so",
+      "libdl.so",
+      "libgabi++.so",
+      "libm.so",
+      "libstdc++.so",
+      "libstlport.so"
+    ],
+    "libicuuc_sv_apple.so": [
+      "libc.so",
+      "libicudata_sv_apple.so",
+      "libm.so",
+      "libc++_shared.so",
+      "libdl.so"
+    ],
+    "libimg_utils.so": [
+      "libc.so",
+      "libcamera_client.so",
+      "libcamera_metadata.so",
+      "libcutils.so",
+      "libexpat.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libinput.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libinputflinger.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcrypto.so",
+      "libcutils.so",
+      "libhardware_legacy.so",
+      "libinput.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libui.so",
+      "libutils.so"
+    ],
+    "libjpeg.so": [
+      "libc.so",
+      "libcutils.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "liblog.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libm.so": [
+      "libc.so"
+    ],
+    "libmedia.so": [
+      "libaudioutils.so",
+      "libbinder.so",
+      "libc.so",
+      "libcamera_client.so",
+      "libcutils.so",
+      "libdl.so",
+      "libexpat.so",
+      "libgui.so",
+      "libicui18n.so",
+      "libicuuc.so",
+      "liblog.so",
+      "libm.so",
+      "libnbaio.so",
+      "libsonivox.so",
+      "libstagefright_foundation.so",
+      "libstdc++.so",
+      "libui.so",
+      "libutils.so"
+    ],
+    "libmedialibrarycore.so": [
+      "libstoreservicescore.so",
+      "libmediaplatform.so",
+      "libdaapkit.so",
+      "libCoreFoundation.so",
+      "libc++_shared.so",
+      "libdl.so",
+      "liblog.so",
+      "libz.so",
+      "libandroid.so",
+      "libc.so",
+      "libm.so"
+    ],
+    "libmediaplatform.so": [
+      "libcurl.so",
+      "libCoreFoundation.so",
+      "libicui18n_sv_apple.so",
+      "libicuuc_sv_apple.so",
+      "libicudata_sv_apple.so",
+      "libdispatch.so",
+      "libxml2.so",
+      "libc++_shared.so",
+      "libdl.so",
+      "liblog.so",
+      "libz.so",
+      "libandroid.so",
+      "libc.so",
+      "libm.so"
+    ],
+    "libmemtrack.so": [
+      "libc.so",
+      "libhardware.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libminikin.so": [
+      "libc.so",
+      "libft2.so",
+      "libharfbuzz_ng.so",
+      "libicuuc.so",
+      "liblog.so",
+      "libm.so",
+      "libpng.so",
+      "libstdc++.so",
+      "libstlport.so",
+      "libutils.so",
+      "libz.so"
+    ],
+    "libnativebridge.so": [
+      "libc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libdl.so"
+    ],
+    "libnativehelper.so": [
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libstlport.so"
+    ],
+    "libnbaio.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcommon_time_client.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libnetd_client.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libnetutils.so": [
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libopus.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libpdfium.so": [
+      "libdl.so",
+      "libc.so",
+      "libstdc++.so",
+      "libm.so"
+    ],
+    "libpng.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so",
+      "libz.so"
+    ],
+    "libpowermanager.so": [
+      "libbinder.so",
+      "libc.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libprocessgroup.so": [
+      "libc.so",
+      "libc++.so",
+      "liblog.so",
+      "libm.so",
+      "libutils.so"
+    ],
+    "libselinux.so": [
+      "libc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libskia.so": [
+      "libEGL.so",
+      "libGLESv2.so",
+      "libc.so",
+      "libexpat.so",
+      "libft2.so",
+      "libicui18n.so",
+      "libicuuc.so",
+      "libjpeg.so",
+      "liblog.so",
+      "libm.so",
+      "libpng.so",
+      "libstdc++.so",
+      "libstlport.so",
+      "libz.so"
+    ],
+    "libsonivox.so": [
+      "libc.so",
+      "libcutils.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libsoundtrigger.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "libhardware.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libspeexresampler.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libsqlite.so": [
+      "libc.so",
+      "libdl.so",
+      "libicui18n.so",
+      "libicuuc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libssl.so": [
+      "libc.so",
+      "libcrypto.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libstagefright.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcamera_client.so",
+      "libcutils.so",
+      "libdl.so",
+      "libdrmframework.so",
+      "libexpat.so",
+      "libgui.so",
+      "libicui18n.so",
+      "libicuuc.so",
+      "liblog.so",
+      "libm.so",
+      "libmedia.so",
+      "libnetd_client.so",
+      "libopus.so",
+      "libpowermanager.so",
+      "libsonivox.so",
+      "libssl.so",
+      "libstagefright_avc_common.so",
+      "libstagefright_enc_common.so",
+      "libstagefright_foundation.so",
+      "libstagefright_omx.so",
+      "libstagefright_yuv.so",
+      "libstdc++.so",
+      "libsync.so",
+      "libui.so",
+      "libutils.so",
+      "libvorbisidec.so",
+      "libz.so"
+    ],
+    "libstagefright_avc_common.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libstagefright_enc_common.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libstagefright_foundation.so": [
+      "libbinder.so",
+      "libc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libstagefright_http_support.so": [
+      "libandroid_runtime.so",
+      "libbinder.so",
+      "libc.so",
+      "liblog.so",
+      "libm.so",
+      "libmedia.so",
+      "libstagefright.so",
+      "libstagefright_foundation.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libstagefright_omx.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "libgui.so",
+      "libhardware.so",
+      "liblog.so",
+      "libm.so",
+      "libmedia.so",
+      "libstagefright_foundation.so",
+      "libstdc++.so",
+      "libui.so",
+      "libutils.so"
+    ],
+    "libstagefright_yuv.so": [
+      "libc.so",
+      "libcutils.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libstdc++.so": [
+      "libc.so"
+    ],
+    "libstlport.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libstoreservicescore.so": [
+      "libmediaplatform.so",
+      "libCoreFoundation.so",
+      "libc++_shared.so",
+      "libdl.so",
+      "liblog.so",
+      "libz.so",
+      "libandroid.so",
+      "libc.so",
+      "libm.so"
+    ],
+    "libsync.so": [
+      "libc.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libui.so": [
+      "libc.so",
+      "libcutils.so",
+      "libhardware.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libsync.so",
+      "libutils.so"
+    ],
+    "libunwind-ptrace.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so",
+      "libunwind.so"
+    ],
+    "libunwind.so": [
+      "libc.so",
+      "libdl.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libusbhost.so": [
+      "libc.so",
+      "libcutils.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libutils.so": [
+      "libbacktrace.so",
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "liblog.so",
+      "libm.so",
+      "libstdc++.so",
+      "libstlport.so"
+    ],
+    "libvorbisidec.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ],
+    "libwilhelm.so": [
+      "libbinder.so",
+      "libc.so",
+      "libcutils.so",
+      "libdl.so",
+      "libeffects.so",
+      "libgui.so",
+      "liblog.so",
+      "libm.so",
+      "libmedia.so",
+      "libstagefright.so",
+      "libstagefright_foundation.so",
+      "libstagefright_http_support.so",
+      "libstdc++.so",
+      "libutils.so"
+    ],
+    "libxml2.so": [
+      "libz.so",
+      "libm.so",
+      "libc.so",
+      "libdl.so"
+    ],
+    "libz.so": [
+      "libc.so",
+      "libm.so",
+      "libstdc++.so"
+    ]
+  }
+}

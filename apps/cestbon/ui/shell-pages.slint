@@ -1,0 +1,78 @@
+import { MusicMenu } from "music-menu.slint";
+import { RowBand, ScrollView, WindowedRows } from "scrolling.slint";
+import { Action, Caption, EmptyState, Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { MoreButton } from "shell-collection.slint";
+import { ArtworkDemand } from "library-artwork.slint";
+
+import { PlaylistRow, CloudLibrary } from "cloud-library.slint";
+
+export component PlaylistsPage inherits VerticalLayout {
+    in-out property <length> scroll-y;
+    callback user-scrolled();
+    in property <[PlaylistRow]> rows;
+    in property <bool> filtered;
+    in property <bool> loading;
+    in property <string> library-error;
+    callback open-cloud(string);
+    callback login();
+    spacing: 12px;
+    if root.library-error != "": Caption { text: root.library-error; color: Ink.accent; wrap: word-wrap; }
+    if root.rows.length == 0: EmptyState {
+        vertical-stretch: 1; glyph: Glyph.lists;
+        title: root.filtered ? "未找到播放列表" : root.loading ? "正在同步…" : "还没有播放列表";
+        hint: root.filtered ? "试试其他关键词。" : root.loading ? "正在读取你的资料库。" : CloudLibrary.signed-in ? "" : "请登录 Apple Music。";
+    }
+    if !CloudLibrary.signed-in && !root.loading: HorizontalLayout {
+        alignment: center; padding-bottom: 88px;
+        Action { label: "登录 Apple Music"; primary: true; activate => {root.login();} }
+    }
+    if root.rows.length > 0: grid := ScrollView {
+        content-y <=> root.scroll-y; scrolled => {root.user-scrolled();}
+        vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+        private property <int> columns: Ink.album-columns(self.visible-width + 34px);
+        private property <length> size: (self.visible-width - 34px - (self.columns - 1) * 20px) / self.columns;
+        private property <length> row-height: self.size + 70px;
+        content-width: self.visible-width;
+        content-height: ceil(root.rows.length / self.columns) * self.row-height + 74px;
+        tiles := WindowedRows {
+            x: 0px; y: 14px; width: parent.width;
+            total: root.rows.length; columns: grid.columns; pitch: grid.row-height; lines: 3;
+            viewport-top: grid.absolute-position.y; viewport-height: grid.height;
+            for line in tiles.groups: band := RowBand {
+                band: line; columns: tiles.columns; lines: tiles.lines; pitch: tiles.pitch;
+                for col in tiles.count(line): card := Rectangle {
+                    private property <int> index: band.first + col;
+                    private property <PlaylistRow> playlist: root.rows[card.index];
+                    x: mod(col, grid.columns) * (grid.size + 20px); y: floor(col / tiles.columns) * tiles.pitch;
+                    width: grid.size; height: grid.row-height - 20px;
+                    ArtworkDemand { artwork-key: "playlist:" + card.playlist.id;
+                        in-viewport: band.y + card.y + grid.content-y + card.height > 0px && band.y + card.y + grid.content-y < grid.height; }
+                    menu := MusicMenu {
+                        resource-id: card.playlist.id; title: card.playlist.name; kind: "播放列表";
+                        editable: card.playlist.editable; can-queue: false; playable: false;
+                        open-label: "查看歌曲"; open => {root.open-cloud(card.playlist.id);}
+                        card-hit := Pressable {
+                            context(pos) => {menu.at(pos);}
+                            width: parent.width; height: grid.size + 50px; border-radius: 6px;
+                            accessible-label: "打开播放列表：" + card.playlist.name;
+                            activate => { root.open-cloud(card.playlist.id); }
+                            Rectangle {
+                                x: 0px; y: 0px; width: parent.width; height: self.width; border-radius: 6px; background: Ink.surface; clip: true;
+                                if card.playlist.cover.width > 0: Image { source: card.playlist.cover; width: parent.width; height: parent.height; image-fit: cover; }
+                                if card.playlist.cover.width == 0: Icon { width: parent.width * 0.40; x: (parent.width - self.width) / 2; y: self.x; glyph: Glyph.song; ink: #b8b8b8; }
+                            }
+                            Rectangle {
+                                width: grid.size; height: grid.size; border-radius: 6px; background: #000000;
+                                opacity: card-hit.held ? 0.18 : 0;
+                                animate opacity { duration: Ink.feedback; }
+                            }
+                            Caption { y: grid.size + 7px; width: parent.width - 26px; height: 16px; text: card.playlist.name; color: Ink.text; font-size: 12px; }
+                        }
+                        card-more := MoreButton { context(pos) => {menu.at(pos);} opacity: card-hit.hovered || self.hovered || self.focused ? 1 : 0; animate opacity { duration: Ink.feedback; } x: parent.width - self.width; y: grid.size + 4px; label: "歌单操作：" + card.playlist.name; activate => { menu.show({ x: self.x, y: self.y + self.height }); } }
+                    }
+                }
+            }
+        }
+    }
+}

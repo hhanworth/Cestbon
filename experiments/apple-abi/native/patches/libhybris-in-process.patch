@@ -1,0 +1,164 @@
+--- a/hybris/common/hooks.c
++++ b/hybris/common/hooks.c
+@@ -3455,8 +3455,12 @@
+ #define STRINGIFY(x) QUOTE(x)
+ #define LINKER_VERSION_DEFAULT_STRING STRINGIFY(LINKER_VERSION_DEFAULT)
+ 
++static int cestbon_sdk_version = 0;
++
+ static int get_android_sdk_version()
+ {
++    if (cestbon_sdk_version)
++        return cestbon_sdk_version;
+     static int sdk_version = -1;
+ 
+     if (sdk_version > 0)
+@@ -3713,6 +3713,128 @@
+     linker_initialized = 1;
+ }
+ 
++/* Cestbon's single-owner initialization path. The caller retains this DSO for
++ * process lifetime, including failures; no implicit loader entry is called
++ * until this function succeeds. Android/Bionic symbols remain loader-local.
++ * `data_root` and `system_root` are this runtime's own Android directories.
++ * They are answered by the hooked getenv only, so the host process environment
++ * is never modified. */
++int cestbon_hybris_initialize(int sdk, const char *linker_path,
++                              const char *library_path, const char *data_root,
++                              const char *system_root, char *error, size_t capacity)
++{
++    static int attempted = 0;
++    if (!error || capacity == 0)
++        return -1;
++    error[0] = '\0';
++    if (attempted || linker_initialized) {
++        snprintf(error, capacity, "runtime already initialized; restart required");
++        return -1;
++    }
++    attempted = 1;
++    if (sdk != 23 || !linker_path || !library_path || !data_root || !system_root) {
++        snprintf(error, capacity, "expected the fixed SDK 23 loader profile");
++        return -1;
++    }
++    if (strlen(data_root) >= PATH_MAX || strlen(system_root) >= PATH_MAX) {
++        snprintf(error, capacity, "android runtime directories are too long");
++        return -1;
++    }
++    linker_handle = dlopen(linker_path, RTLD_NOW | RTLD_LOCAL);
++    if (!linker_handle) {
++        snprintf(error, capacity, "load linker: %s", dlerror());
++        return -1;
++    }
++    const char *required[] = {
++        "cestbon_android_linker_init", "android_dlopen", "android_dlsym",
++        "android_dlerror", "android_dlclose", "android_dl_iterate_phdr",
++        "android_set_application_target_sdk_version"
++    };
++    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
++        if (!dlsym(linker_handle, required[i])) {
++            snprintf(error, capacity, "missing linker symbol: %s", required[i]);
++            return -1;
++        }
++    }
++    void (*initialize)(int, void* (*)(const char*, const char*), const char*) =
++        dlsym(linker_handle, "cestbon_android_linker_init");
++    _android_dlopen = dlsym(linker_handle, "android_dlopen");
++    _android_dlerror = dlsym(linker_handle, "android_dlerror");
++    _android_dlsym = dlsym(linker_handle, "android_dlsym");
++    _android_dlvsym = dlsym(linker_handle, "android_dlvsym");
++    _android_dladdr = dlsym(linker_handle, "android_dladdr");
++    _android_dlclose = dlsym(linker_handle, "android_dlclose");
++    _android_dl_unwind_find_exidx = dlsym(linker_handle, "android_dl_unwind_find_exidx");
++    _android_dl_iterate_phdr = dlsym(linker_handle, "android_dl_iterate_phdr");
++    _android_get_LD_LIBRARY_PATH = dlsym(linker_handle, "android_get_LD_LIBRARY_PATH");
++    _android_update_LD_LIBRARY_PATH = dlsym(linker_handle, "android_update_LD_LIBRARY_PATH");
++    _android_dlopen_ext = dlsym(linker_handle, "android_dlopen_ext");
++    _android_set_application_target_sdk_version = dlsym(linker_handle, "android_set_application_target_sdk_version");
++    _android_get_application_target_sdk_version = dlsym(linker_handle, "android_get_application_target_sdk_version");
++    _android_create_namespace = dlsym(linker_handle, "android_create_namespace");
++    _android_init_anonymous_namespace = dlsym(linker_handle, "android_init_anonymous_namespace");
++    _android_dlwarning = dlsym(linker_handle, "android_dlwarning");
++    _android_get_exported_namespace = dlsym(linker_handle, "android_get_exported_namespace");
++#if WANT_LINKER_Q
++    _android_shared_globals = dlsym(linker_handle, "android_shared_globals");
++#endif
++    cestbon_sdk_version = sdk;
++    initialize(sdk, __hybris_get_hooked_symbol, library_path);
++    linker_initialized = 1;
++    return 0;
++}
++
++/* Bionic's libc.so resolves getenv through its own PLT, so the hook table
++ * never sees ANDROID_DATA or ANDROID_ROOT. Publish this runtime's roots in
++ * Bionic's own environ once libc.so is mapped; the host environment is never
++ * modified. Call once, after the Android libraries are loaded. */
++int cestbon_hybris_set_android_roots(const char *data_root,
++                                     const char *system_root,
++                                     char *error, size_t capacity)
++{
++    if (!error || capacity == 0)
++        return -1;
++    error[0] = '\0';
++    if (!linker_initialized) {
++        snprintf(error, capacity, "runtime is not initialized");
++        return -1;
++    }
++    if (!data_root || !system_root
++        || strlen(data_root) >= PATH_MAX || strlen(system_root) >= PATH_MAX) {
++        snprintf(error, capacity, "android runtime directories are too long");
++        return -1;
++    }
++    void *libc = _android_dlopen("libc.so", RTLD_NOW | RTLD_LOCAL);
++    char ***environ_slot = libc ? _android_dlsym(libc, "environ") : NULL;
++    if (!environ_slot) {
++        snprintf(error, capacity, "cannot resolve Bionic environ (libc=%p, err=%s)",
++                 libc, _android_dlerror() ? _android_dlerror() : "none");
++        return -1;
++    }
++    static char data_entry[PATH_MAX + 32];
++    static char system_entry[PATH_MAX + 32];
++    snprintf(data_entry, sizeof(data_entry), "ANDROID_DATA=%s", data_root);
++    snprintf(system_entry, sizeof(system_entry), "ANDROID_ROOT=%s", system_root);
++    /* Bionic's libc.so is mapped without its own initialization, so its
++     * environ is NULL. This runtime needs exactly these two names; anything
++     * already present is preserved. */
++    size_t count = 0;
++    if (*environ_slot)
++        while ((*environ_slot)[count])
++            ++count;
++    char **merged = calloc(count + 3, sizeof(char *));
++    if (!merged) {
++        snprintf(error, capacity, "cannot extend Bionic environ");
++        return -1;
++    }
++    for (size_t i = 0; i < count; ++i)
++        merged[i] = (*environ_slot)[i];
++    merged[count] = data_entry;
++    merged[count + 1] = system_entry;
++    *environ_slot = merged;
++    return 0;
++}
++
+ #define ENSURE_LINKER_IS_LOADED() \
+     if (!linker_initialized) \
+         __hybris_linker_init();
+--- a/hybris/common/mm/linker.cpp
++++ b/hybris/common/mm/linker.cpp
+@@ -3433,6 +3433,17 @@
+ #endif
+ }
+ 
++// Explicit initialization for an embedding application. Paths and preloads
++// do not come from the process environment on this entry point.
++extern "C" void cestbon_android_linker_init(int sdk_version,
++    void* (*get_hooked_symbol)(const char*, const char*), const char* library_path) {
++  parse_LD_LIBRARY_PATH(library_path);
++  parse_LD_PRELOAD(nullptr);
++  set_application_target_sdk_version(sdk_version);
++  _get_hooked_symbol = get_hooked_symbol;
++  _linker_enable_gdb_support = 0;
++}
++
+ #ifdef DISABLED_FOR_HYBRIS_SUPPORT
+ extern "C" void _start();
+ 

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Cestbon
+Name[zh_CN]=怡宝
+Comment=Linux music player
+Comment[zh_CN]=Linux 音乐播放器
+Exec=cestbon %U
+Icon=cestbon
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=Music;Audio;Player;
+StartupNotify=true
+MimeType=audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/flac;audio/x-flac;audio/ogg;audio/opus;audio/x-opus+ogg;application/ogg;audio/wav;audio/x-wav;audio/vnd.wave;audio/aiff;audio/x-aiff;audio/webm;

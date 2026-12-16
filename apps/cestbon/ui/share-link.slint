@@ -1,0 +1,20 @@
+import { LineEdit } from "std-widgets.slint";
+import { Action } from "components.slint";
+import { Glyph } from "shell-icons.slint";
+
+export component ShareLink inherits VerticalLayout {
+    in property <string> url;
+    callback close();
+    spacing: 0px;
+    HorizontalLayout {
+        height: 34px; spacing: 8px;
+        link := LineEdit {
+            read-only: true; text: root.url;
+            accessible-label: "歌曲或专辑的分享链接";
+            horizontal-stretch: 1;
+        }
+        Action { label: "复制链接"; glyph: Glyph.save; activate => { link.select-all(); link.copy(); } }
+        Action { label: "关闭分享"; glyph: Glyph.close; icon-only: true; quiet: true; activate => { root.close(); } }
+    }
+    Rectangle { height: 74px; }
+}

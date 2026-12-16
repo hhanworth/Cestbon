@@ -1,0 +1,19 @@
+import { Ink } from "components.slint";
+
+// 固定控件下方的内容过渡，玻璃随后从该内容采样。
+export component ScrollEdge inherits Rectangle {
+    in property <float> darkness;
+    in property <bool> active: true;
+    private property <color> tone: #ffffff.mix(#1f1c1f,1 - clamp(root.darkness,0,1));
+    opacity: root.active ? 1 : 0;
+    animate opacity {duration: Ink.transit;}
+    clip: true;
+    Rectangle {
+        y: parent.height * 0.4; height: parent.height * 0.6;
+        backdrop-blur: Ink.reduced-transparency ? 0px : 3px;
+        opacity: 0.18;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg,root.tone.with-alpha(0),root.tone.with-alpha(0.035) 35%,root.tone.with-alpha(0.12) 68%,root.tone.with-alpha(0.62));
+    }
+}

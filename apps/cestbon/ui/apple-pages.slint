@@ -1,0 +1,197 @@
+import { Action, Caption, EmptyState, Ink } from "components.slint";
+import { Glyph } from "shell-icons.slint";
+import { SearchResults, ResultSection, CatalogRow } from "search-results.slint";
+import { MusicRow } from "shell-collection.slint";
+
+import { FacetRow } from "local-detail.slint";
+import { LibrarySearchResults } from "library-search-results.slint";
+import { CatalogSearchInput } from "search-input.slint";
+import { SearchSuggestions } from "search-suggestions.slint";
+import { RecentSearches } from "recent-searches.slint";
+import { MotionPresence, MotionSurface } from "motion-components.slint";
+import { ShareLink } from "share-link.slint";
+import { FeedShelf } from "online-feed.slint";
+import { SearchScope } from "search-scope.slint";
+
+export component SearchPage inherits Rectangle {
+    in property <[FeedShelf]> categories;
+    in property <string> category-status;
+    in property <bool> category-loading;
+    in-out property <length> category-scroll-y;
+    callback open-category(string);
+    callback refresh-categories();
+    in property <[ResultSection]> sections;
+    in property <[CatalogRow]> suggestions;
+    in property <string> suggestion-status;
+    in property <[string]> recent-searches;
+    in property <string> search-history-error;
+    callback remember-search(string,int);
+    callback clear-recent-searches(int);
+    in property <string> status;
+    in property <bool> failed;
+    in property <bool> busy;
+    in property <bool> signed-in;
+    in-out property <string> query;
+    in-out property <int> scope;
+    in property <[MusicRow]> library-rows;
+    in property <[FacetRow]> library-albums;
+    in property <[FacetRow]> library-artists;
+    in property <length> content-inset: 20px;
+    in property <int> focus-request;
+    callback search-library(string);
+    callback play-library(string);
+    callback enqueue-library(string,bool);
+    callback open-facet(string,string);
+    callback charts();
+    callback search(string);
+    callback suggest(string);
+    callback select(string,string);
+    callback enqueue(string,bool);
+    private property <string> share;
+    private property <bool> show-suggestions;
+    private property <int> selected-suggestion: -1;
+    private property <bool> has-library-results: root.query != "" && root.library-rows.length + root.library-artists.length + root.library-albums.length > 0;
+    private property <bool> browsing: root.query == "" && (root.scope == 0 || root.recent-searches.length > 0);
+    private property <length> scope-width: scope-control.natural-width;
+    private property <bool> stacked-toolbar: root.width < 370px;
+    private property <length> field-width: root.stacked-toolbar ? root.width - 16px : min(440px, max(120px, root.width - root.content-inset - root.scope-width - 24px));
+    changed scope => {
+        root.share = ""; root.show-suggestions = false;
+        if root.scope == 1 { root.search-library(root.query); }
+        else { root.search(root.query); }
+    }
+    changed focus-request => { search-input.focus(); }
+    init => { if root.focus-request > 0 { search-input.focus(); } }
+    changed query => { root.share = ""; root.selected-suggestion = -1; }
+    changed failed => { root.share = ""; }
+    public function submit() {
+        root.show-suggestions = false;
+        root.remember-search(root.query, root.scope);
+        if root.scope == 1 { root.search-library(root.query); }
+        else { root.search(root.query); }
+    }
+    function choose(kind:string,id:string) {
+        root.show-suggestions = false;
+        if kind == "资料库歌曲" { root.play-library(id); }
+        else { root.select(kind,id); }
+    }
+    VerticalLayout {
+        spacing: root.browsing ? 0px : 16px;
+        Rectangle { height: root.browsing ? 0px : root.stacked-toolbar ? 92px : Ink.toolbar-height; }
+        if root.search-history-error != "": Caption {
+            text: root.search-history-error; color: Ink.accent; wrap: word-wrap;
+        }
+        if root.browsing: RecentSearches {
+            vertical-stretch: 1;
+            queries: root.recent-searches; content-inset: root.content-inset;
+            top-inset: root.stacked-toolbar ? 104px : 64px;
+            toolbar-height: root.stacked-toolbar ? 92px : Ink.toolbar-height;
+            catalog: root.scope == 0;
+            submit(query) => { root.query = query; root.submit(); }
+            clear => { root.clear-recent-searches(root.scope); }
+            charts => { root.charts(); }
+            categories: root.categories; category-status: root.category-status; category-loading: root.category-loading;
+            scroll-y <=> root.category-scroll-y;
+            open-category(key) => {root.open-category(key);}
+            refresh-categories => {root.refresh-categories();}
+        }
+        if root.scope == 1 && root.query == "" && root.recent-searches.length == 0: Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                y: (parent.height - self.height) / 2 - 50px; width: parent.width; height: 110px; spacing: 22px;
+                HorizontalLayout {
+                    alignment: center;
+                    Path {
+                        width: 60px; height: 60px; viewbox-width: 60; viewbox-height: 60;
+                        fill: transparent; stroke: Ink.muted; stroke-width: 5px;
+                        stroke-line-cap: round; stroke-line-join: round;
+                        commands: "M24 3a21 21 0 1 0 0 42 21 21 0 0 0 0-42z M39 39l18 18";
+                    }
+                }
+                Caption { text: "正在搜索你的资料库"; horizontal-alignment: center; font-size: 24px; font-weight: 700; }
+            }
+        }
+        if root.scope == 0 && root.query != "" && root.sections.length == 0: VerticalLayout {
+            vertical-stretch: 1; alignment: center; spacing: 14px;
+            EmptyState {
+                height: 130px; glyph: Glyph.search;
+                title: root.failed ? "无法完成搜索" : root.status == "" ? "搜索音乐" : root.status;
+                hint: root.failed ? root.status : "按回车查看完整结果，或选择输入框下方的建议。";
+            }
+            if root.failed: HorizontalLayout { alignment: center; Action { label: "重试"; glyph: Glyph.refresh; activate => { root.submit(); } } }
+        }
+        if root.scope == 0 && root.query != "" && root.sections.length > 0 && root.status != "": Caption { text: root.status; wrap: word-wrap; max-height: 42px; color: root.failed ? Ink.accent : Ink.muted; }
+        if root.scope == 0 && root.query != "" && root.sections.length > 0: SearchResults {
+            vertical-stretch: 1; sections: root.sections; signed-in: root.signed-in; busy: root.busy;
+            content-inset: root.content-inset;
+            queue(id,next) => { root.enqueue(id,next); }
+            play(kind,id) => { root.select(kind,id); }
+            share(url) => { root.share = url; }
+        }
+        if root.scope == 1 && root.query != "" && !root.has-library-results: VerticalLayout {
+            vertical-stretch: 1; alignment: center; spacing: 14px;
+            EmptyState { height: 130px; glyph: Glyph.search; title: "未在资料库中找到结果";
+                hint: "试试其他关键词，或搜索 cestbon。"; }
+            HorizontalLayout { alignment: center; Action { label: "搜索 cestbon"; primary: true; activate => { root.scope = 0; } } }
+        }
+        if root.scope == 1 && root.has-library-results: LibrarySearchResults {
+            vertical-stretch: 1; rows: root.library-rows; albums: root.library-albums; artists: root.library-artists;
+            content-inset: root.content-inset;
+            open-facet(k,id) => { root.open-facet(k,id); }
+            play(id) => { root.play-library(id); }
+            queue(id,next) => { root.enqueue-library(id,next); }
+        }
+        if root.scope == 0 && root.share != "" && root.sections.length > 0: ShareLink {
+            url: root.share;
+            close => { root.share = ""; }
+        }
+    }
+    if presence.mounted: TouchArea { clicked => { root.show-suggestions = false; } }
+    Rectangle {
+        x: 0px; y: 0px; width: root.width;
+        height: root.stacked-toolbar ? 92px : Ink.toolbar-height;
+        background: Ink.light-theme ? #ffffff : #252225;
+        opacity: root.browsing ? clamp(1 + root.category-scroll-y / 24px,0,1) : 1;
+        Rectangle { y: parent.height - 0.5px; height: 0.5px; background: Ink.light-theme ? #00000012 : #ffffff05; }
+    }
+    search-input := CatalogSearchInput {
+        y: Ink.toolbar-inset;
+        x: root.stacked-toolbar ? 8px : max(root.content-inset, min((root.width - root.field-width) / 2, root.width - root.scope-width - 24px - root.field-width));
+        width: root.field-width; height: 36px;
+        label: root.scope == 0 ? "搜索 cestbon" : "搜索资料库"; text <=> root.query;
+        placeholder: root.scope == 0 ? "cestbon" : "资料库";
+        edited(q) => {
+            root.selected-suggestion = -1;
+            root.show-suggestions = q != "";
+            if root.scope == 1 { root.search-library(q); }
+            else if q == "" { root.search(""); root.suggest(""); }
+            else { root.suggest(q); }
+        }
+        accepted(q) => {
+            if root.show-suggestions && root.selected-suggestion >= 0 && root.selected-suggestion < candidates.count { candidates.choose-current(); }
+            else { root.submit(); }
+        }
+        move-selection(delta) => { root.show-suggestions = root.query != ""; candidates.move-selection(delta); }
+        dismiss => { root.show-suggestions = false; root.selected-suggestion = -1; }
+        focus-changed(focused) => { if !focused { root.show-suggestions = false; } }
+    }
+    scope-control := SearchScope {
+        x: root.width - root.scope-width - Ink.toolbar-inset;
+        y: root.stacked-toolbar ? 48px : Ink.toolbar-inset;
+        width: root.scope-width;
+        selected <=> root.scope;
+    }
+    presence := MotionPresence { show: root.show-suggestions && root.query != ""; }
+    MotionSurface {
+        visible: presence.mounted;
+        x: search-input.x; y: search-input.y + search-input.height + 4px; width: search-input.width;
+        height: min(max(46px,(root.scope == 1 ? min(8,root.library-rows.length) : root.suggestions.length) * 58px + 8px), max(46px,root.height - self.y - 16px));
+        progress: presence.progress; origin-x: 0.5; origin-y: 0; corner-radius: 10px;
+        candidates := SearchSuggestions {
+            rows: root.suggestions; local-rows: root.library-rows; library: root.scope == 1;
+            status: root.scope == 0 ? root.suggestion-status : "";
+            selected <=> root.selected-suggestion;
+            choose(k,id) => { root.choose(k,id); }
+        }
+    }
+}

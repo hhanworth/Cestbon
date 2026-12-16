@@ -1,0 +1,796 @@
+import { Action, Caption, ControlFeedback, CoverView, GlassPanel, Ink, Pressable } from "components.slint";
+import { MotionViewport, MotionPopup, MotionPresence, MotionSurface } from "motion-components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { AudioOutput } from "output-settings.slint";
+import { Checkmark } from "dialog-controls.slint";
+import { ScrollView } from "scrolling.slint";
+import { CloudLibrary } from "cloud-library.slint";
+import { MusicMenu } from "music-menu.slint";
+
+// 播放条、沉浸页和紧凑播放器只订阅同一份播放模式快照。
+export global PlaybackModes {
+    in-out property <bool> shuffled;
+    in-out property <bool> autoplay;
+    in-out property <string> station;
+    in-out property <bool> tuning;
+    in-out property <string> stream-url;
+    callback stream(bool);
+    in-out property <bool> auto-mix;
+    in-out property <string> recommendation-status;
+    in-out property <int> recommendation-index: -1;
+    in-out property <int> upcoming-index;
+    callback set-repeat(int);
+    callback toggle-autoplay();
+    callback toggle-auto-mix();
+    pure callback drag(string) -> data-transfer;
+    pure callback accept(data-transfer) -> bool;
+    callback drop(data-transfer,string);
+    callback details(string);
+    callback explore(string,string,string);
+}
+
+export component PlaybackTimes inherits Rectangle {
+    in property <color> ink;
+    in property <length> font-size: 13px;
+    in property <int> duration-seconds;
+    in property <string> elapsed;
+    in property <float> progress;
+    in property <bool> previewing;
+    private property <int> position: floor(root.duration-seconds * clamp(root.progress, 0, 1));
+    pure function clock(seconds: int) -> string {
+        return floor(seconds / 60) + ":" + (mod(seconds, 60) < 10 ? "0" : "") + mod(seconds, 60);
+    }
+    for remaining in [false, true]: Caption {
+        width: parent.width; height: parent.height;
+        text: remaining ? (root.duration-seconds > 0 ? "−" + root.clock(root.duration-seconds - root.position) : "—")
+            : root.previewing && root.duration-seconds > 0 ? root.clock(root.position) : root.elapsed;
+        horizontal-alignment: remaining ? right : left;
+        color: root.ink; font-weight: 600; font-size: root.font-size;
+        accessible-role: none;
+    }
+}
+
+// 进度手势只向按下时的队列项提交；换曲或失去定位能力会取消手势。
+export component Rail inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <float> value;
+    in property <float> step: 0.01;
+    in property <string> entry-id;
+    in property <color> tint: Ink.text;
+    in property <color> track-color: Ink.text.with-alpha(0.18);
+    in property <bool> show-thumb;
+    in property <length> thumb-width: root.show-thumb ? 12px : 8px;
+    in property <bool> capsule;
+    in property <bool> live-update;
+    in property <bool> bottom-aligned;
+    in property <length> thickness: root.capsule ? 8px : 3px;
+    out property <bool> previewing: root.dragging;
+    out property <bool> hovered: touch.has-hover;
+    out property <bool> keyboard-focused: focus.has-focus && !root.pointer-focus;
+    callback commit(string, float);
+    callback dismiss();
+    private property <string> grabbed-entry;
+    private property <bool> dragging;
+    private property <bool> pointer-focus;
+    private property <length> thumb-inset: root.show-thumb && root.thumb-width > 12px ? root.thumb-width / 2 : 0px;
+    private property <float> point: clamp((touch.mouse-x - rail.x - root.thumb-inset) / max(1px, rail.width - 2 * root.thumb-inset), 0, 1);
+    out property <float> display: root.dragging ? root.point : clamp(root.value, 0, 1);
+    private property <bool> dwelling;
+    private property <bool> expanded: root.bottom-aligned && root.enabled && (root.dwelling || root.dragging || root.keyboard-focused);
+    out property <float> expansion: root.expanded ? 1 : 0;
+    animate expansion {duration: Ink.feedback; easing: ease-out;}
+    changed entry-id => { root.dragging = false; root.dwelling = false; }
+    changed enabled => { if !root.enabled { root.dragging = false; root.dwelling = false; } }
+    changed hovered => { if !root.hovered {root.dwelling = false;} }
+    Timer {
+        interval: 300ms;
+        running: root.bottom-aligned && root.enabled && root.hovered && !root.dwelling;
+        triggered => { root.dwelling = true; }
+    }
+    function apply(v: float) {
+        if root.enabled {
+            root.commit(root.dragging ? root.grabbed-entry : root.entry-id, clamp(v, 0, 1));
+        }
+    }
+    public function focus-slider(pointer: bool) { focus.focus(); root.pointer-focus = pointer; }
+    height: 22px;
+    border-width: 1px;
+    border-radius: 7px;
+    border-color: focus.has-focus && !root.pointer-focus ? Ink.focus : transparent;
+    forward-focus: focus;
+    accessible-role: slider;
+    accessible-enabled: root.enabled;
+    accessible-orientation: horizontal;
+    accessible-value: root.display;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.apply(root.value + root.step); }
+    accessible-action-decrement => { root.apply(root.value - root.step); }
+    accessible-action-set-value(v) => { if v.is-float() { root.apply(v.to-float()); } }
+
+    rail := Rectangle {
+        x: 5px;
+        y: (parent.height - self.height) / 2 - (root.bottom-aligned ? 5px + 8px * root.expansion : 0px);
+        width: max(1px, parent.width - 10px);
+        height: root.bottom-aligned ? 2px + 6px * root.expansion : root.thickness;
+        border-radius: self.height / 2;
+        background: root.track-color;
+        clip: root.capsule || root.bottom-aligned;
+        Rectangle {
+            x: 0px; y: 0px;
+            width: parent.width * root.display;
+            height: parent.height;
+            border-radius: root.capsule || root.bottom-aligned ? 0px : parent.border-radius;
+            background: root.tint.with-alpha(!root.enabled ? 0.35 : root.capsule || root.dragging ? 1 : 0.85 + 0.15 * root.expansion);
+        }
+        if !root.bottom-aligned && !root.capsule && root.enabled && (root.show-thumb || touch.has-hover || root.keyboard-focused || root.dragging): Rectangle {
+            width: root.thumb-width;
+            height: root.show-thumb ? 12px : 8px;
+            x: root.thumb-inset + (parent.width - 2 * root.thumb-inset) * root.display - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.height / 2;
+            background: root.tint;
+            drop-shadow-blur: 2px;
+            drop-shadow-color: #00000020;
+        }
+    }
+    focus := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        focus-changed-event => { if !self.has-focus { root.pointer-focus = false; } }
+        key-pressed(event) => {
+            root.pointer-focus = false;
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.apply(root.value - root.step); return accept;
+            }
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.apply(root.value + root.step); return accept;
+            }
+            if event.text == Key.Home { root.apply(0); return accept; }
+            if event.text == Key.End { root.apply(1); return accept; }
+            if event.text == Key.Escape { root.dragging = false; root.dismiss(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        // 展开后可从轨道移至时间标签，拖动坐标始终相对同一条轨道。
+        y: root.expanded ? -23px : 0px;
+        height: root.height - self.y;
+        enabled: root.enabled;
+        mouse-cursor: default;
+        moved => { if root.live-update && root.dragging { root.apply(root.point); } }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.cancel { root.dragging = false; }
+            if event.button != PointerEventButton.left { return; }
+            if event.kind == PointerEventKind.down {
+                focus.focus();
+                root.pointer-focus = true;
+                root.grabbed-entry = root.entry-id;
+                root.dragging = true;
+                if root.live-update { root.apply(root.point); }
+            } else if event.kind == PointerEventKind.up {
+                if root.dragging && root.grabbed-entry == root.entry-id { root.apply(root.point); }
+                root.dragging = false;
+            }
+        }
+    }
+}
+
+export component PlayerButton inherits Pressable {
+    in property <Glyph> glyph;
+    in property <string> label;
+    in property <bool> selected;
+    in property <color> ink: Ink.text;
+    in property <length> icon-size: 18px;
+    in property <float> disabled-opacity: 0.28;
+    in property <float> idle-opacity: 1;
+    in property <bool> hover-background: true;
+    in property <bool> mode-button;
+    private property <float> pause-mix: root.glyph == Glyph.pause ? 1 : 0;
+    animate pause-mix {duration: Ink.popover; easing: ease-out;}
+    width: 36px;
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: root.height / 2;
+    accessible-label: root.label;
+    if root.mode-button: Rectangle {
+        width: 24px; height: 24px; border-radius: 12px;
+        background: Ink.navigation.with-alpha(Ink.light-theme ? 0.11 : 0.23);
+        opacity: root.selected && root.enabled ? 1 : 0;
+        animate opacity { duration: Ink.feedback; easing: ease-out; }
+    }
+    ControlFeedback {
+        width: root.width; height: root.height;
+        hovered: root.hover-background && root.hovered; held: root.held; enabled: root.enabled; ink: root.ink;
+        liquid: true; pointer-x: root.pointer-x; pointer-y: root.pointer-y;
+    }
+    symbol := Icon {
+        glyph: root.glyph == Glyph.pause ? Glyph.play : root.glyph;
+        opacity: 1 - root.pause-mix;
+        width: root.icon-size * (root.held ? 0.94 : 1);
+        animate width {duration: root.held ? Ink.feedback : Ink.release; easing: ease-out;}
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        ink: (root.selected ? Ink.navigation : root.ink).with-alpha(!root.enabled ? root.disabled-opacity
+            : root.hovered || root.focused || root.selected ? 1 : root.idle-opacity);
+        animate ink {duration: Ink.feedback; easing: ease-out;}
+    }
+    if root.pause-mix > 0: Icon {
+        glyph: Glyph.pause; ink: symbol.ink; opacity: root.pause-mix;
+        width: symbol.width * (0.82 + 0.18 * root.pause-mix);
+    }
+    Tooltip { text: @markdown("\{root.label}"); }
+}
+
+// 两个播放界面共用相同的曲目操作，云端操作始终使用曲目标识而非队列项标识。
+export component PlayingTrackMenu inherits MusicMenu {
+    in property <string> track-title;
+    callback stop();
+    callback describe();
+    callback explore(string, string);
+    can-queue: false; can-describe: true; dock: true;
+    copy-text: root.track-title + (root.artist == "" ? "" : " — " + root.artist);
+    share-url: CloudLibrary.song-url(root.resource-id);
+    share => { CloudLibrary.share-song(root.share-url); }
+    has-album: root.album != ""; has-artist: root.artist != "";
+    extra(action) => {
+        if action == "stop" { root.stop(); }
+        if action == "details" { root.describe(); }
+        if action == "artist" { root.explore("artist", root.artist); }
+        if action == "album" { root.explore("album", root.album); }
+    }
+}
+
+export component QualityButton inherits PlayerButton {
+    in property <string> quality-label;
+    in property <string> quality-description;
+    in property <bool> immersive;
+    callback open-settings();
+    private property <color> foreground: root.immersive ? #fff : Ink.text;
+    label: "音质信息"; hover-background: false; idle-opacity: 0.34;
+    glyph: root.immersive ? Glyph.none : Glyph.quality; icon-size: 23px;
+    if root.immersive: HorizontalLayout {
+        alignment: center; spacing: 4px; cross-axis-alignment: center;
+        opacity: root.hovered || root.focused ? 1 : 0.64;
+        animate opacity { duration: Ink.feedback; }
+        Icon { glyph: Glyph.quality; width: 16px; ink: white; }
+        Caption { text: root.quality-label; color: white; font-size: 10px; }
+    }
+    activate => { popup.show(); }
+    popup := PopupWindow {
+        x: -root.absolute-position.x; y: -root.absolute-position.y;
+        width: MotionViewport.width; height: MotionViewport.height; close-policy: no-auto-close;
+        forward-focus: settings;
+        bubble := MotionPopup {
+            anchor-x: root.absolute-position.x; anchor-y: root.absolute-position.y;
+            content-x: (root.width - self.content-width) / 2; content-y: -self.content-height - (root.immersive ? 6px : 12px);
+            content-width: 170px; content-height: 184px;
+            surface: !root.immersive;
+            dismissed(action) => { popup.close(); root.focus(); }
+            if root.immersive: GlassPanel {
+                corner-radius: 19px; material: 2;
+                background: Ink.reduced-transparency ? #393c45 : #262e408f;
+                border-color: #ffffff45; backdrop-blur: Ink.reduced-transparency ? 0px : 26px;
+            }
+            Path {
+                x: (bubble.content-width - self.width) / 2; y: bubble.content-height - 1px;
+                width: 26px; height: 11px; viewbox-width: 26; viewbox-height: 11;
+                commands: "M0 0 C6 0 10 10 13 10 C16 10 20 0 26 0";
+                fill: root.immersive ? (Ink.reduced-transparency ? #393c45 : #393e4edf) : Ink.light-theme ? #f9f9fb : #38383a;
+                stroke-width: 0.5px; stroke: Ink.line;
+            }
+            Icon { x: (bubble.content-width - self.width) / 2; y: 13px; glyph: Glyph.quality; width: 68px; ink: root.foreground; }
+            Caption {
+                x: 8px; y: 76px; width: bubble.content-width - 16px; height: 22px;
+                text: root.quality-label; color: root.foreground; font-size: 16px; font-weight: 600; horizontal-alignment: center;
+            }
+            Caption {
+                x: 8px; y: 103px; width: bubble.content-width - 16px; height: 19px;
+                text: root.quality-description; color: root.foreground; horizontal-alignment: center; font-size: 12px;
+            }
+            settings := Action {
+                x: (bubble.content-width - self.width) / 2; y: 138px; width: 116px; height: 28px;
+                label: "音频质量设置"; accessible-label: "音频质量设置…"; primary: true; background: #087ffb;
+                activate => { popup.close(); root.open-settings(); }
+            }
+        }
+    }
+}
+
+export component VolumeButton inherits PlayerButton {
+    in property <float> volume;
+    in property <bool> popup-below;
+    callback adjust-volume(float);
+    private property <float> audible-volume: 0.5;
+    glyph: root.volume <= 0 ? Glyph.muted : root.volume < 0.33 ? Glyph.volume-low : root.volume < 0.66 ? Glyph.volume-medium : Glyph.volume;
+    label: "音量 " + round(root.volume * 100) + "%";
+    activate => { popup.show(); }
+    popup := PopupWindow {
+        x: -root.absolute-position.x; y: -root.absolute-position.y;
+        width: MotionViewport.width; height: MotionViewport.height;
+        close-policy: no-auto-close;
+        forward-focus: volume-rail;
+        popup-motion := MotionPopup {
+            anchor-x: root.absolute-position.x; anchor-y: root.absolute-position.y;
+            content-x: root.width - self.content-width;
+            content-y: root.popup-below ? root.height + 8px : -self.content-height - 8px;
+            content-width: 222px; content-height: 88px;
+            below: root.popup-below;
+            dismissed(action) => { popup.close(); root.focus(); }
+            VerticalLayout {
+                padding: 12px;
+                spacing: 5px;
+                HorizontalLayout {
+                    Caption { text: "音量"; color: Ink.text; font-weight: 600; horizontal-stretch: 1; }
+                    Caption { text: round(root.volume * 100) + "%"; }
+                }
+                HorizontalLayout {
+                    spacing: 5px;
+                    cross-axis-alignment: center;
+                    PlayerButton {
+                        width: 28px; height: 28px; icon-size: 16px;
+                        glyph: root.glyph;
+                        label: root.volume <= 0 ? "取消静音" : "静音";
+                        activate => {
+                            if root.volume > 0 {
+                                root.audible-volume = root.volume;
+                                root.adjust-volume(0);
+                            } else { root.adjust-volume(root.audible-volume); }
+                        }
+                    }
+                    volume-rail := Rail {
+                        horizontal-stretch: 1;
+                        value: root.volume;
+                        show-thumb: true; live-update: true;
+                        step: 0.05;
+                        accessible-label: "音量";
+                        commit(id, v) => { root.adjust-volume(v); }
+                    }
+                }
+            }
+
+        }
+    }
+}
+
+export component PlaybackControls inherits HorizontalLayout {
+    out property <bool> interacting: previous.hovered || previous.focused || play.hovered || play.focused || next.hovered || next.focused || shuffle.hovered || shuffle.focused || repeat.hovered || repeat.focused;
+    in property <string> entry-id;
+    in property <bool> playing;
+    in property <bool> can-next;
+    in property <bool> can-previous;
+    in property <string> repeat-label: "顺序播放";
+    in property <color> ink: Ink.text;
+    in property <bool> spread;
+    in property <bool> large;
+    in property <bool> compact;
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback shuffle-upcoming();
+    callback cycle-repeat();
+    height: 36px;
+    spacing: 0px;
+    cross-axis-alignment: center;
+    shuffle := PlayerButton {
+        hover-background: false;
+        visible: !root.compact;
+        width: root.compact ? 0px : 28px; height: 28px; icon-size: root.large ? 23px : 15px;
+        mode-button: !root.large;
+        glyph: Glyph.shuffle; idle-opacity: root.large ? 0.75 : 0.30;
+        label: PlaybackModes.shuffled ? "关闭随机播放" : "打开随机播放"; ink: root.ink;
+        selected: PlaybackModes.shuffled; accessible-checked: self.selected;
+        disabled-opacity: root.entry-id == "" ? (Ink.light-theme ? 0.30 : 0.25) : 0.28;
+        enabled: !root.compact && root.entry-id != "" && PlaybackModes.station == ""; activate => { root.shuffle-upcoming(); }
+    }
+    if root.spread: Rectangle { horizontal-stretch: 1; }
+    previous := PlayerButton {
+        hover-background: false;
+        width: root.large ? 36px : 28px; height: self.width; icon-size: root.large ? 31px : 21.5px;
+        glyph: Glyph.previous; label: "上一首"; ink: root.ink;
+        disabled-opacity: root.entry-id == "" ? (Ink.light-theme ? 0.56 : 0.48) : 0.28;
+        enabled: root.can-previous; activate => { root.previous(); }
+    }
+    if root.spread: Rectangle { horizontal-stretch: 1; }
+    play := PlayerButton {
+        hover-background: false;
+        icon-size: root.large ? 31px : 24px; glyph: root.playing ? Glyph.pause : Glyph.play;
+        label: root.playing ? "暂停" : "播放"; ink: root.ink;
+        disabled-opacity: root.entry-id == "" ? (Ink.light-theme ? 0.56 : 0.48) : 0.28;
+        enabled: root.entry-id != ""; activate => { root.toggle-play(); }
+    }
+    if root.spread: Rectangle { horizontal-stretch: 1; }
+    next := PlayerButton {
+        hover-background: false;
+        width: root.large ? 36px : 28px; height: self.width; icon-size: root.large ? 31px : 21.5px;
+        glyph: Glyph.next; label: "下一首"; ink: root.ink;
+        disabled-opacity: root.entry-id == "" ? (Ink.light-theme ? 0.56 : 0.48) : 0.28;
+        enabled: root.can-next; activate => { root.next(); }
+    }
+    if root.spread: Rectangle { horizontal-stretch: 1; }
+    repeat := PlayerButton {
+        hover-background: false;
+        visible: !root.compact;
+        width: root.compact ? 0px : 28px; height: 28px; icon-size: root.large ? 23px : 15px;
+        mode-button: !root.large;
+        glyph: root.repeat-label == "单曲循环" ? Glyph.repeat-one : Glyph.repeat; idle-opacity: root.large ? 0.87 : 0.30; label: "切换循环方式：" + root.repeat-label; ink: root.ink;
+        disabled-opacity: root.entry-id == "" ? (Ink.light-theme ? 0.30 : 0.25) : 0.28;
+        selected: root.repeat-label != "顺序播放"; accessible-checked: self.selected;
+        enabled: !root.compact && root.entry-id != "" && PlaybackModes.station == ""; activate => { root.cycle-repeat(); }
+    }
+}
+
+component OutputButton inherits PlayerButton {
+    glyph: Glyph.output; icon-size: 20px; hover-background: false;
+    label: "选择声音输出";
+    selected: AudioOutput.selected-index > 0;
+    activate => { AudioOutput.refresh(); devices.show(); }
+    devices := PopupWindow {
+        x: -root.absolute-position.x; y: -root.absolute-position.y;
+        width: MotionViewport.width; height: MotionViewport.height; close-policy: no-auto-close;
+        forward-focus: refresh;
+        menu := MotionPopup {
+            anchor-x: root.absolute-position.x; anchor-y: root.absolute-position.y;
+            content-x: root.width - self.content-width; content-y: -self.content-height - 9px;
+            content-width: 248px; content-height: 48px + min(AudioOutput.names.length, 6) * 32px;
+            dismissed(action) => { devices.close(); root.focus(); }
+            Caption { x: 15px; y: 6px; height: 30px; text: "声音输出"; font-weight: 700; color: Ink.text; }
+            refresh := PlayerButton {
+                x: menu.content-width - 38px; y: 6px; width: 30px; height: 30px;
+                glyph: Glyph.refresh; icon-size: 16px; label: "刷新输出设备";
+                activate => { if !AudioOutput.refreshing { AudioOutput.refresh(); } }
+            }
+            ScrollView {
+                x: 8px; y: 39px; width: menu.content-width - 16px; height: menu.content-height - 48px;
+                content-width: self.width; content-height: AudioOutput.names.length * 32px;
+                for name[i] in AudioOutput.names: device := Pressable {
+                    x: 0px; y: i * 32px; width: parent.width - (AudioOutput.names.length > 6 ? 16px : 0px);
+                    height: 32px; border-radius: 7px;
+                    accessible-label: name; accessible-checked: i == AudioOutput.selected-index;
+                    background: self.hovered || self.focused ? Ink.navigation : transparent;
+                    if i == AudioOutput.selected-index: Checkmark {
+                        x: 6px; y: 9px; ink: device.hovered || device.focused ? white : Ink.navigation;
+                    }
+                    Caption { x: 25px; width: parent.width - 33px; text: name;
+                        color: device.hovered || device.focused ? white : Ink.text; }
+                    activate => {
+                        if i != AudioOutput.selected-index { AudioOutput.select-device(AudioOutput.ids[i]); }
+                        menu.dismiss("");
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DockActions inherits Rectangle {
+    in property <bool> show-output;
+    in property <color> ink;
+    in property <float> volume;
+    in property <string> panel-mode;
+    callback show-lyrics();
+    callback show-queue();
+    callback adjust-volume(float);
+    private property <float> audible-volume: 0.5;
+    private property <bool> expanded;
+    private property <bool> hover-open;
+    private property <bool> slider-hovered;
+    private property <bool> dragging;
+    private property <bool> keyboard-focused;
+    private property <bool> dismissed;
+    private property <float> reveal: root.expanded ? 1 : 0;
+    changed expanded => {
+        if !root.expanded { root.slider-hovered = false; root.dragging = false; root.keyboard-focused = false; }
+    }
+    animate reveal {duration: Ink.release; easing: ease-out;}
+    width: root.show-output ? 147px : 110px; height: 36px;
+
+    // 仅停留在扬声器上才展开；掠过清单或歌词按钮时不抢焦点。
+    Timer {
+        running: speaker.hovered && !root.dismissed && !root.expanded;
+        interval: 300ms;
+        triggered => { root.hover-open = true; root.expanded = true; }
+    }
+    Timer {
+        interval: 160ms;
+        running: root.expanded && !region.has-hover && !speaker.hovered && !root.slider-hovered
+            && !root.dragging && !root.keyboard-focused;
+        triggered => { root.expanded = false; }
+    }
+    region := TouchArea { x: -2px; y: -4px; width: parent.width + 6px; height: parent.height + 8px; }
+    if root.reveal < 1: Rectangle {
+        opacity: 1 - root.reveal;
+        PlayerButton {
+            hover-background: false;
+            x: 0px; glyph: Glyph.lyrics; label: root.panel-mode == "lyrics" ? "关闭歌词" : "显示歌词";
+            icon-size: 22px; ink: root.ink; enabled: !root.expanded;
+            selected: root.panel-mode == "lyrics"; accessible-checked: self.selected;
+            activate => { root.show-lyrics(); }
+        }
+        PlayerButton {
+            hover-background: false;
+            x: 37px; glyph: Glyph.queue; label: root.panel-mode == "queue" ? "关闭待播清单" : "显示待播清单";
+            icon-size: 20px; ink: root.ink; enabled: !root.expanded;
+            selected: root.panel-mode == "queue"; accessible-checked: self.selected;
+            activate => { root.show-queue(); }
+        }
+        if root.show-output: OutputButton { x: 74px; ink: root.ink; enabled: !root.expanded; }
+    }
+    if root.expanded || root.reveal > 0: Rectangle {
+        width: 40px + (root.width - 38px) * root.reveal; height: 40px;
+        x: root.width + 2px - self.width; y: -2px;
+        border-radius: 20px; opacity: root.reveal; clip: true;
+        background: Ink.reduced-transparency ? Ink.raised : Ink.light-theme ? #ffffffbb : #ffffff26;
+        border-width: 0.5px; border-color: Ink.light-theme ? #00000012 : #ffffff55;
+        Rail {
+            x: parent.width - root.width + 9px; y: 4px; width: root.width - 46px; height: 32px;
+            value: root.volume; capsule: true; live-update: true; enabled: root.expanded;
+            init => { if !root.hover-open {self.focus-slider(!speaker.focused);} }
+            changed hovered => { root.slider-hovered = self.hovered; }
+            changed previewing => { root.dragging = self.previewing; }
+            changed keyboard-focused => { root.keyboard-focused = self.keyboard-focused; }
+            dismiss => { root.dismissed = speaker.hovered; root.expanded = false; speaker.focus(); }
+            step: 0.05; tint: root.ink; track-color: root.ink.with-alpha(0.20);
+            accessible-label: "音量"; commit(id,v) => { root.adjust-volume(v); }
+        }
+    }
+    speaker := PlayerButton {
+        hover-background: false;
+        x: parent.width - self.width; y: 0px; ink: root.ink; icon-size: 24px;
+        glyph: root.volume <= 0 ? Glyph.muted : root.volume < 0.33 ? Glyph.volume-low : root.volume < 0.66 ? Glyph.volume-medium : Glyph.volume;
+        label: "音量 " + round(root.volume * 100) + "%";
+        changed hovered => { if !self.hovered { root.dismissed = false; } }
+        activate => {
+            if !root.expanded { root.hover-open = false; root.expanded = true; }
+            else if root.volume > 0 { root.audible-volume = root.volume; root.adjust-volume(0); }
+            else { root.adjust-volume(root.audible-volume); }
+        }
+    }
+}
+
+component TrackLinks inherits FocusScope {
+    callback context(Point);
+    in property <string> artist;
+    in property <string> album;
+    in property <bool> in-library;
+    callback explore(string, string);
+    private property <bool> open;
+    private property <bool> dismissed;
+    changed enabled => { if !root.enabled { root.open = false; } }
+    capture-key-pressed(event) => {
+        if root.open && event.text == Key.Escape {
+            root.open = false; root.dismissed = trigger.hovered; trigger.focus(); return accept;
+        }
+        return reject;
+    }
+    trigger := Pressable {
+        context(pos) => { root.open = false; root.dismissed = true; root.context(pos); }
+        enabled: root.enabled;
+        accessible-label: "查看专辑与艺人";
+        changed hovered => { if !self.hovered { root.dismissed = false; } }
+        activate => { root.open = true; }
+    }
+    Timer {
+        running: trigger.hovered && !root.open && !root.dismissed;
+        interval: 420ms;
+        triggered => { root.open = true; }
+    }
+    Timer {
+        running: root.open && !trigger.hovered && !trigger.focused && !album-link.hovered && !artist-link.hovered
+            && !album-link.focused && !artist-link.focused;
+        interval: 160ms;
+        triggered => { root.open = false; }
+    }
+    presence := MotionPresence { show: root.open; }
+    MotionSurface {
+        visible: presence.mounted;
+        x: 0px; y: -self.height - 3px; width: 88px;
+        height: album-link.height + artist-link.height + 8px;
+        origin-x: 0; progress: presence.progress; corner-radius: 11px;
+        album-link := Action {
+            x: 4px; y: 4px; width: 80px; height: root.album == "" ? 0px : 25px;
+            enabled: root.open && root.album != ""; visible: self.height > 0px;
+            quiet: true; border-radius: 6px; label: root.in-library ? "前往专辑" : "搜索专辑";
+            activate => { root.open = false; root.explore("album", root.album); }
+        }
+        artist-link := Action {
+            x: 4px; y: 4px + album-link.height; width: 80px; height: root.artist == "" ? 0px : 25px;
+            enabled: root.open && root.artist != ""; visible: self.height > 0px;
+            quiet: true; border-radius: 6px; label: root.in-library ? "前往艺人" : "搜索艺人";
+            activate => { root.open = false; root.explore("artist", root.artist); }
+        }
+    }
+}
+
+export component PlayerDock inherits Rectangle {
+    in property <string> track-id;
+    callback play-current();
+    callback show-details(string);
+    in property <string> quality-description;
+    in property <string> quality-label;
+    callback open-settings();
+    in property <float> glass-darkness: Ink.light-theme ? 0 : 1;
+    private property <color> dock-ink: #050505.mix(#ffffff, 1 - clamp(root.glass-darkness, 0, 1));
+    in property <image> artwork;
+    in property <string> title-text;
+    in property <string> artist-text;
+    in property <string> album-text;
+    in property <bool> in-library;
+    callback explore(string, string);
+    in property <string> state-text;
+    in property <bool> preparing-audio;
+    in property <string> entry-id;
+    in property <string> elapsed;
+    in property <string> total;
+    in property <int> duration-seconds;
+    in property <float> progress;
+    in property <float> volume;
+    in property <bool> playing;
+    in property <bool> can-seek;
+    in property <bool> can-next;
+    in property <bool> can-previous;
+    in property <string> panel-mode;
+    in property <string> repeat-label: "顺序播放";
+    callback show-now();
+    callback show-queue();
+    callback show-lyrics();
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback stop();
+    callback shuffle-upcoming();
+    callback cycle-repeat();
+    callback seek(string, float);
+    callback adjust-volume(float);
+    preferred-width: 700px;
+    height: 54px;
+    GlassPanel { material: 1; translucent: true; corner-radius: root.height / 2; }
+    TouchArea { }
+    transport := PlaybackControls {
+        x: 9px;
+        y: (root.height - self.height) / 2;
+        width: root.width < 430px ? 92px : 148px;
+        compact: root.width < 430px;
+        ink: root.dock-ink;
+        entry-id: root.entry-id;
+        playing: root.playing;
+        can-next: root.can-next;
+        can-previous: root.can-previous;
+        repeat-label: root.repeat-label;
+        toggle-play => { root.toggle-play(); }
+        previous => { root.previous(); }
+        next => { root.next(); }
+        shuffle-upcoming => { root.shuffle-upcoming(); }
+        cycle-repeat => { root.cycle-repeat(); }
+    }
+    details := Rectangle {
+        x: transport.x + transport.width + 9px;
+        y: 0px; height: root.height;
+        width: max(0px, actions.x - self.x - 9px);
+        private property <bool> show-more: root.width >= 512px;
+        private property <bool> show-quality: root.width >= 570px && root.quality-label != "";
+        if root.entry-id == "" && self.width >= 34px: idle := Pressable {
+            width: details.width; height: details.height;
+            accessible-label: "打开正在播放";
+            activate => { root.show-now(); }
+            private property <bool> expand: idle.hovered || idle.focused;
+            Image {
+                width: min(36px, idle.width); height: self.width;
+                source: @image-url("shell-assets/dudu.png");
+                opacity: idle.expand ? 0 : 1; accessible-role: none;
+                animate opacity { duration: Ink.feedback; easing: ease-out; }
+            }
+            Icon {
+                glyph: Glyph.enlarge; width: 21px; ink: root.dock-ink;
+                opacity: idle.expand ? 0.94 : 0;
+                animate opacity { duration: Ink.feedback; easing: ease-out; }
+            }
+        }
+        if root.entry-id != "" && root.width >= 340px: Rectangle {
+            metadata := Rectangle {
+                opacity: 1 - seek-bar.expansion;
+                visible: self.opacity > 0;
+                song-menu := PlayingTrackMenu {
+                    resource-id: root.track-id; track-title: root.title-text;
+                    artist: root.artist-text; album: root.album-text;
+                    closed => {more-button.focus();}
+                    play => {root.play-current();}
+                    stop => {root.stop();}
+                    describe => {root.show-details(root.entry-id);}
+                    explore(kind, name) => {root.explore(kind, name);}
+                }
+                jacket := Pressable {
+                    context(pos) => {song-menu.at(pos);}
+                    x: 0px; y: 10px; width: 34px; height: 34px; border-radius: 5px;
+                    accessible-label: "打开正在播放：" + root.title-text;
+                    activate => { root.show-now(); }
+                    private property <float> lift: self.held ? 0 : self.hovered || self.focused ? 1 : 0;
+                    animate lift { duration: Ink.popover; easing: ease-out; }
+                    Rectangle {
+                        width: 34px + 4px * jacket.lift; height: self.width;
+                        x: (parent.width - self.width) / 2; y: self.x;
+                        border-radius: 5px; background: Ink.raised;
+                        drop-shadow-blur: 7px * jacket.lift; drop-shadow-offset-y: 2px;
+                        drop-shadow-color: #000000.with-alpha(0.32 * jacket.lift);
+                        CoverView { cover: root.artwork; width: parent.width; border-radius: 5px; }
+                        Rectangle { border-radius: 5px; background: #000000; opacity: 0.27 * jacket.lift; }
+                        Icon { glyph: Glyph.enlarge; width: 21px; ink: #ffffff; opacity: jacket.lift; }
+                    }
+                }
+                credits := VerticalLayout {
+                    x: 42px; y: 10px; height: 32px; spacing: 0px;
+                    width: parent.width - self.x - (details.show-quality ? 74px : details.show-more ? 38px : 0px);
+                    title := Caption { height: 16px; text: root.title-text; color: root.dock-ink;
+                        font-family: "Noto Sans CJK SC"; font-size: 12.5px; font-weight: 700; }
+                    subtitle := Caption { height: 16px; text: root.preparing-audio || root.artist-text == "" ? root.state-text : root.artist-text + (root.album-text == "" ? "" : " — " + root.album-text);
+                        font-family: "Noto Sans CJK SC"; font-weight: 500; font-size: 11.5px; color: root.dock-ink; }
+                }
+                TrackLinks {
+                    context(pos) => {song-menu.at(pos);}
+                    x: credits.x; y: credits.y; height: credits.height;
+                    width: min(credits.width, max(title.preferred-width, subtitle.preferred-width));
+                    enabled: !root.preparing-audio && seek-bar.expansion == 0 && (root.artist-text != "" || root.album-text != "");
+                    artist: root.artist-text; album: root.album-text; in-library: root.in-library;
+                    explore(kind, name) => {root.explore(kind, name);}
+                }
+                if details.show-quality: QualityButton {
+                    x: parent.width - 72px; y: 9px;
+                    ink: root.dock-ink; enabled: root.entry-id != "";
+                    quality-label: root.quality-label; quality-description: root.quality-description;
+                    open-settings => { root.open-settings(); }
+                }
+                more := Rectangle {
+                    visible: details.show-more;
+                    x: parent.width - 36px; y: 9px; width: 36px; height: 36px;
+                    more-button := PlayerButton {
+                        hover-background: false;
+                        width: parent.width; height: parent.height;
+                        glyph: Glyph.more; icon-size: 21px; label: "当前曲目操作"; ink: root.dock-ink;
+                        context(pos) => {song-menu.at(pos);}
+                        enabled: root.entry-id != "";
+                        activate => { song-menu.at({x: self.absolute-position.x, y: self.absolute-position.y - 15px}); }
+                    }
+                }
+            }
+            if !Ink.reduced-transparency && seek-bar.expansion > 0 && seek-bar.expansion < 1: Rectangle {
+                backdrop-blur: 3px;
+                opacity: 4 * seek-bar.expansion * (1 - seek-bar.expansion);
+            }
+            PlaybackTimes {
+                y: 18px; height: 18px; width: parent.width;
+                ink: root.dock-ink; opacity: seek-bar.expansion;
+                duration-seconds: root.duration-seconds; elapsed: root.elapsed;
+                previewing: seek-bar.previewing; progress: seek-bar.display;
+            }
+            seek-bar := Rail {
+                x: -5px; y: parent.height - 11px;
+                width: parent.width + 10px; height: 22px;
+                bottom-aligned: true;
+                tint: root.dock-ink; track-color: root.dock-ink.with-alpha(0.23);
+                accessible-label: "播放进度，" + root.elapsed + " / " + root.total;
+                entry-id: root.entry-id; value: root.progress; enabled: root.can-seek;
+                commit(id, v) => { root.seek(id, v); }
+            }
+        }
+    }
+    if root.entry-id != "" && root.width < 340px: Rectangle {
+        x: 16px; y: root.height - 5px; width: root.width - 32px; height: 2px;
+        border-radius: 1px;
+        background: root.dock-ink.with-alpha(0.18);
+        accessible-role: image;
+        accessible-label: "播放进度，" + root.elapsed + " / " + root.total;
+        Rectangle {
+            x: 0px; y: 0px; width: parent.width * clamp(root.progress, 0, 1); height: parent.height;
+            border-radius: 1px; background: root.dock-ink.with-alpha(0.75);
+        }
+    }
+    actions := DockActions {
+        show-output: root.width >= 560px && (AudioOutput.names.length > 2 || AudioOutput.selected-index > 0);
+        x: root.width - self.width - 9px; y: (root.height - self.height) / 2;
+        ink: root.dock-ink; volume: root.volume; panel-mode: root.panel-mode;
+        show-lyrics => { root.show-lyrics(); }
+        show-queue => { root.show-queue(); }
+        adjust-volume(v) => { root.adjust-volume(v); }
+    }
+}

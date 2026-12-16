@@ -1,0 +1,20 @@
+Cestbon · 怡宝
+Copyright (C) 2026 hhanworth and the Cestbon contributors
+SPDX-License-Identifier: GPL-3.0-only
+
+Cestbon's original source code is free software. You can redistribute it
+and modify it under the terms of version 3 of the GNU General Public
+License as published by the Free Software Foundation.
+
+Cestbon is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY, including the implied warranties of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See LICENSE for the full terms.
+
+Third-party code, artwork and binaries retain their respective copyrights
+and licenses. This notice does not relicense them. See the notices in
+vendor/, experiments/apple-abi/native/ and experiments/apple-abi/runtime/notices/.
+
+The bundled Apple Music for Android libraries and other proprietary Apple
+binaries are copyright Apple Inc. All rights reserved. Neither Cestbon's
+GPL license nor the wrapper-lite license grants permission to redistribute
+those binaries.

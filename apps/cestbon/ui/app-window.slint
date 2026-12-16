@@ -1,0 +1,1028 @@
+import { PlaybackModes } from "shell-player.slint";
+import { CollectionIndex, LocalDetailPage, FacetRow } from "local-detail.slint";
+export { LibraryArt, QueueCover } from "library-artwork.slint";
+import { OnlineFeed, FeedShelf } from "online-feed.slint";
+import { ArtistAlbum } from "artist-library.slint";
+import { RecentAlbums, RecentAlbumSection } from "recent-albums.slint";
+import { CatalogCollection, CloudRow } from "catalog-collection.slint";
+import { Palette } from "std-widgets.slint";
+import { Action, Caption, CoverView, GlassPanel, Heading, Ink, Kicker, SectionLine } from "components.slint";
+import { Glyph } from "shell-icons.slint";
+import { MotionViewport } from "motion-components.slint";
+import { ScrollEdge } from "scroll-edge.slint";
+import { Sidebar, WindowControls } from "shell-navigation.slint";
+import { LibraryToolbar } from "library-toolbar.slint";
+import { MusicRow, TrackTable } from "shell-collection.slint";
+import { CatalogRow, ResultSection } from "search-results.slint";
+import { SearchPage } from "apple-pages.slint";
+import { PlaylistsPage } from "shell-pages.slint";
+import { PlaylistRow, CloudLibrary, PlaylistDialog, CloudNotice } from "cloud-library.slint";
+export { CloudLibrary }
+import { SettingsPage } from "settings-page.slint";
+import { MusicMenuStyle } from "music-menu.slint";
+import { PlayerDock } from "shell-player.slint";
+import { NativeLogin } from "native-login.slint";
+import { NowPlayingView } from "now-playing.slint";
+import { QueueHistory } from "queue-pane.slint";
+export { QueueHistory }
+import { SidePanel } from "side-panel.slint";
+import { ApplicationMenu } from "application-menu.slint";
+import { ShellDialog } from "shell-dialogs.slint";
+import { SoftwareUpdate, UpdateDialog } from "software-update.slint";
+export { SoftwareUpdate }
+export { UpdatePhase, UpdateAction } from "software-update.slint";
+import { ShareLink } from "share-link.slint";
+export { PlaybackModes }
+export { AudioOutput, StreamingAudio } from "output-settings.slint";
+export { LyricTiming, LyricCue, LyricRun } from "lyrics.slint";
+export { MotionArt } from "motion-artwork.slint";
+export { FeedArt } from "online-feed.slint";
+export { CatalogRow, ResultSection, CloudRow, MusicRow, PlaylistRow, FacetRow }
+
+export component AppWindow inherits Window {
+    title: "cestbon";
+    icon: @image-url("../../../packaging/cestbon.png");
+    preferred-width: 1246px;
+    preferred-height: 767px;
+    min-width: root.miniplayer-mode ? 360px : 730px;
+    min-height: root.miniplayer-mode ? 170px : 510px;
+    background: transparent;
+    no-frame: true;
+    init => { MotionViewport.width = root.width; MotionViewport.height = root.height; Palette.color-scheme = root.light-theme ? ColorScheme.light : ColorScheme.dark; Ink.reduced-transparency = root.reduced-transparency || !root.glass-supported; }
+    changed light-theme => {Palette.color-scheme = root.light-theme ? ColorScheme.light : ColorScheme.dark;}
+    in-out property <bool> light-theme <=> Ink.light-theme;
+    in-out property <bool> reduced-transparency;
+    in property <bool> glass-supported: true;
+    changed width => {MotionViewport.width = root.width;}
+    changed height => {MotionViewport.height = root.height;}
+    in-out property <float> dock-glass-darkness: root.light-theme ? 0 : 1;
+    in-out property <float> dock-glass-detail;
+    in-out property <float> toolbar-glass-darkness: root.light-theme ? 0 : 1;
+    in-out property <bool> native-glass <=> Ink.native-glass;
+    changed reduced-transparency => {Ink.reduced-transparency = root.reduced-transparency || !root.glass-supported;}
+    changed glass-supported => {Ink.reduced-transparency = root.reduced-transparency || !root.glass-supported;}
+    callback change-transparency(bool);
+    in-out property <bool> settings-open;
+    changed settings-open => { if !root.settings-open && !root.native-login-visible { keyboard.focus(); } }
+    in-out property <int> settings-tab;
+    in property <string> quality-description;
+    in property <string> quality-label;
+    in-out property <string> panel-id;
+    changed panel-id => {
+        if root.miniplayer-mode {root.compact-panel(root.panel-id != "");}
+    }
+    changed page-id => {
+        MusicMenuStyle.immersive = root.page-id == "now";
+        root.discovery-share-url = "";
+        if root.page-id != "now" { root.entered-from-dock = false; }
+    }
+    in-out property <bool> sidebar-visible: true;
+    in-out property <bool> miniplayer-mode;
+    in-out property <bool> menu-visible;
+    changed menu-visible => {if root.menu-visible {app-menu.open();root.menu-visible = false;}}
+    in-out property <string> dialog-kind;
+    private property <bool> dialog-retained;
+    private property <bool> dialog-requested: root.dialog-kind != "" || root.track-detail-open;
+    changed dialog-requested => {if root.dialog-requested {root.dialog-retained = true;}}
+    in-out property <string> now-return-page: "home";
+    in-out property <bool> fullscreen-state <=> root.full-screen;
+    out property <string> selected-track-id: root.table-selected-ids.length > 0 ? root.table-selected-ids[0] : "";
+    out property <bool> selected-is-queue: root.page-id == "queue";
+    in-out property <[string]> table-selected-ids;
+    pure callback selected-music-row([MusicRow],string) -> MusicRow;
+    out property <MusicRow> selected-song: root.selected-music-row(root.queue ? root.queue-rows : root.recent ? root.recent-rows : root.added ? root.added-rows : root.visible-library-rows, root.selected-track-id);
+    pure callback table-selection-range(string,int,int) -> [string];
+    pure callback selection-contains([string],string) -> bool;
+    pure callback selection-toggle([string],string) -> [string];
+    callback menu-action(string);
+    in-out property <int> search-focus-request;
+    in-out property <int> search-scope;
+    in property <[CatalogRow]> catalog-suggestions;
+    in property <string> catalog-suggestion-status;
+    callback suggest-catalog(string);
+    in-out property <string> facet-query;
+    pure callback filter-facets([FacetRow],string) -> [FacetRow];
+    pure callback playlist-artwork([PlaylistRow],string) -> image;
+    in property <string> local-detail-facet-id;
+    in property <image> local-detail-artwork;
+    in property <string> local-detail-artist;
+    callback compact-mode(bool);
+    callback compact-panel(bool);
+    changed miniplayer-mode => {root.compact-mode(root.miniplayer-mode);}
+    callback seek-lyric(string, int);
+    callback clear-upcoming();
+    callback clear-history();
+    callback enqueue-selection([string], bool);
+    callback play-pause();
+    callback seek-relative(float);
+    callback show-track-details(string);
+    in property <bool> lyrics-seekable;
+    in property <bool> can-clear-upcoming;
+    in-out property <bool> can-clear-history <=> QueueHistory.can-clear;
+    in-out property <bool> track-detail-open;
+    in property <string> track-detail-title;
+    in property <string> track-detail-artist;
+    in property <string> track-detail-album;
+    in property <string> track-detail-duration;
+    in property <string> track-detail-source;
+    in property <string> track-detail-identity;
+    public function focus-search() {root.menu-action("focus-search");}
+
+    in-out property <bool> show-translations: true;
+    in property <string> cache-status; callback clear-catalog-cache();
+    callback change-theme(bool); callback change-translations(bool);
+
+    in property <string> page-title: "搜索";
+    in property <string> page-id: "apple";
+    in property <string> library-path;
+    in property <string> library-summary: "尚未添加音乐目录";
+    in property <string> error-summary;
+    in-out property <string> action-error;
+    in property <[MusicRow]> library-rows;
+    in-out property <string> song-share-url;
+    pure callback favorite-playlist([PlaylistRow]) -> string;
+    pure callback favorite-rows([MusicRow], [CloudRow]) -> [MusicRow];
+    private property <string> favorite-id: root.favorite-playlist(root.cloud-playlists);
+    in-out property <bool> only-favorites;
+    in-out property <bool> striped-songs: true;
+    in-out property <bool> show-cloud-icons: true;
+    out property <[MusicRow]> visible-library-rows: !root.only-favorites ? root.library-rows
+        : root.cloud-id == root.favorite-id && root.favorite-id != "" ? root.favorite-rows(root.library-rows,root.cloud-rows) : [];
+    changed favorite-id => {root.only-favorites = false;}
+    in property <[MusicRow]> library-search-rows;
+    in property <[MusicRow]> queue-rows;
+    in-out property <[MusicRow]> recent-rows <=> QueueHistory.rows;
+    in property <[MusicRow]> added-rows;
+    in property <bool> import-active;
+    in property <string> import-status;
+    in property <float> import-progress;
+    in property <[string]> artist-options: ["全部艺人"];
+    in property <[string]> album-options: ["全部专辑"];
+    in property <[FacetRow]> album-cards;
+    in property <[FacetRow]> recent-album-cards;
+    in property <[FacetRow]> artist-cards;
+    in-out property <bool> artist-descending;
+    in-out property <[PlaylistRow]> cloud-playlists <=> CloudLibrary.playlists;
+    callback open-facet(string,string);
+    in-out property <int> artist-index;
+    in-out property <int> album-index;
+    in-out property <string> local-query;
+    in property <bool> storage-available;
+    in property <string> storage-message;
+    in-out property <int> sort-index;
+    in-out property <bool> sort-descending;
+    function order-songs(column: int) {
+        root.sort-descending = root.sort-index == column && !root.sort-descending;
+        root.sort-index = column;
+        root.library-scroll-y = 0px;
+        root.sort-tracks(column + (root.sort-descending ? 4 : 0));
+    }
+    in-out property <int> navigation-revision;
+    in-out property <length> library-scroll-y;
+    in-out property <length> library-secondary-scroll-y;
+
+    in property <[MusicRow]> local-detail-rows; in property <string> local-detail-title;
+    in property <string> local-detail-parent;
+    in property <string> index-return-page;
+    callback local-detail(string,string);callback detail-enqueue(string,bool);callback detail-play(int, string);
+    in property <string> current-id;
+    in-out property <string> current-track-id <=> QueueHistory.current-track;
+    in property <string> current-title: "未选择曲目";
+    in property <string> current-artist;
+    in property <string> current-album;
+    in property <string> playback-summary: "空闲";
+    in property <string> elapsed: "0:00";
+    in property <string> total: "—";
+    in property <int> duration-seconds;
+    in property <float> progress;
+    in property <float> volume: 1;
+    in property <bool> can-seek;
+    in property <bool> can-next;
+    in property <bool> can-previous;
+    in property <bool> playing;
+    in property <bool> preparing-audio;
+    in property <string> repeat-label: "顺序播放";
+    in property <image> artwork;
+    in property <image> library-artwork;
+    private property <image> displayed-artwork: root.artwork.width > 0 ? root.artwork : root.library-artwork;
+    in property <color> cover-tint: #452735;
+    in property <string> cover-status;
+
+    in property <[string]> lyric-rows;
+    in property <[string]> lyric-translations;
+    callback choose-lyrics();
+    callback clear-lyrics();
+    in property <bool> can-choose-lyrics;
+    in property <bool> lyrics-override;
+    in property <int> lyric-line: -1;
+    in property <string> lyric-status: "无同名歌词文件";
+
+    in-out property <bool> reduced-motion <=> Ink.reduced-motion;
+
+    in property <[CatalogRow]> browse-rows;
+    in property <[string]> browse-durations;
+    in property <[string]> browse-track-artists;
+    in property <[string]> browse-track-albums;
+    in property <string> browse-id;
+    in property <bool> browse-playlist;
+    in property <bool> browse-album;
+    in property <bool> browse-artist;
+    in property <string> browse-artist-id;
+    in property <bool> browse-stations;
+    in property <color> browse-backdrop;
+    in property <image> browse-artist-banner;
+    in property <bool> browse-wide-artist;
+    in property <bool> browse-editorial;
+    in-out property <length> browse-scroll-y;
+    in property <string> browse-metadata;
+    in property <string> browse-footer;
+    in property <string> browse-share-url;
+    in-out property <string> browse-query;
+    in-out property <int> browse-sort-index;
+    in property <[FeedShelf]> browse-related-sections;
+    callback browse-shuffle();
+    callback browse-artist-play();
+    callback browse-play-row(int,string);
+    browse-play-row(index,id) => { root.browse-open("歌曲",id); }
+    callback browse-related-open(string);
+    callback browse-related-queue(string,bool);
+    in property <string> browse-title; in property <string> browse-status;
+    in property <bool> browse-more; in property <bool> browse-failed; in property <bool> browse-loading;
+    callback browse-charts();callback browse-open(string,string); callback browse-back(); callback browse-more-items();
+    callback browse-queue(string,bool); callback enqueue-hit(string,bool); callback search-stations(string);
+    in property <bool> catalog-failed;
+    in property <string> catalog-status;
+    in-out property <bool> signed-in <=> CloudLibrary.signed-in;
+    changed signed-in => { if !root.signed-in { CloudLibrary.dismiss(); CloudLibrary.message = ""; CloudLibrary.recent = []; } }
+    in property <bool> cloud-editable;
+    in property <bool> account-restoring;
+    in property <string> account-name;
+    in property <string> account-initials;
+    in property <bool> library-restored;
+    in property <bool> local-library-restored;
+    in property <bool> connecting;
+    in property <string> cloud-library-error;
+    in property <string> account-status;
+    in property <bool> cloud-loading;
+    in property <bool> cloud-playable;
+    in property <string> cloud-id;
+    in property <string> cloud-name;
+    in property <[CloudRow]> cloud-rows;
+    in-out property <string> cloud-query;
+    in-out property <int> cloud-sort-index;
+    pure callback cloud-order([CloudRow], string, int) -> [int];
+    changed cloud-id => {if root.cloud-id != root.favorite-id {root.only-favorites = false;} root.cloud-query = ""; root.cloud-sort-index = 0;}
+    in property <[ResultSection]> catalog-sections;
+    in property <[ResultSection]> discovery-sections;
+    in property <string> online-page;
+    in property <[FeedShelf]> online-sections;
+    in property <[ArtistAlbum]> artist-albums;
+    in property <string> artist-catalog-id;
+    pure callback artist-tracks([ArtistAlbum]) -> [string];
+    in property <string> artist-detail-name;
+    in property <int> artist-song-count;
+    in property <string> selected-artist-id;
+    in property <[RecentAlbumSection]> recent-album-sections;
+    callback select-library-artist(string);
+    callback library-artist-action(string,string,string);
+    in property <string> online-title;
+    in property <string> online-status;
+    in property <bool> online-loading;
+    in property <bool> online-content-ready;
+    in property <bool> cached-account;
+    in property <bool> online-back-enabled;
+    in-out property <length> online-scroll-y;
+    in-out property <string> catalog-return-page: "apple";
+    in property <image> browse-cover;
+    in property <string> browse-subtitle;
+    in property <string> browse-description;
+    callback feed-select(string);
+    callback feed-queue(string,bool);
+    callback feed-open-page(string,string);
+    callback feed-refresh();
+    callback feed-back();
+    in-out property <string> catalog-query-text;
+
+    in property <bool> native-login-visible;
+    changed native-login-visible => { if !root.native-login-visible && !root.settings-open { keyboard.focus(); } }
+    in property <bool> native-login-ready;
+    in property <bool> native-sending;
+    in property <string> native-feedback;
+    callback account-help(bool);
+    in property <string> native-challenge-kind;
+    in property <string> native-challenge-id;
+    in property <string> native-challenge-title;
+    in property <string> native-challenge-message;
+    in property <[string]> native-choices;
+    callback native-login(string,string);
+    callback native-code(string);
+    callback native-choice(int);
+    callback native-cancel();
+    callback navigate(string);
+    callback quit();
+    callback choose-library();callback rescan();
+    callback choose-file();
+    callback search(string);
+    callback search-library(string);
+    callback select-artist(bool, string);
+    callback select-album(bool, string);
+    callback sort-tracks(int);
+    callback play-track(string);
+    callback enqueue(string); callback enqueue-next(string); callback shuffle-upcoming();
+    pure callback drag-entry(string) -> data-transfer;
+    pure callback accept-entry(data-transfer) -> bool;
+    callback drop-entry(data-transfer,string);
+    callback play-recent(string);
+    callback play-entry(string);
+    callback remove-entry(string);
+    callback move-up(string);
+    callback move-down(string);
+    callback cycle-repeat();
+
+    callback play-current();
+    callback pause();
+    callback stop();
+    callback next();
+    callback previous();
+    callback seek(string, float);
+    callback adjust-volume(float);
+
+    callback toggle-reduced-motion(bool);
+    callback search-catalog(string);
+    callback remember-search(string,int);
+    callback clear-recent-searches(int);
+    in property <[string]> recent-search-queries;
+    in property <string> search-history-error;
+    callback account-action();
+    callback refresh-cloud();
+    callback sync-library();
+    callback open-cloud(string);
+    callback back-cloud();
+    callback play-cloud(string,int,string);
+    callback queue-cloud(string,int,string,bool);
+
+    private property <bool> compact: root.height < 640px;
+    // 小窗口保持可达控件；标准尺寸遵循参考分界和留白。
+    private property <float> span: clamp((root.width - 730px) / 370px, 0, 1);
+    private property <length> preferred-sidebar: Ink.sidebar-width;
+    private property <length> sidebar-limit: min(400px, max(200px, root.width - 522px));
+    private property <float> player-slide: root.page-id == "now" ? 1 : 0;
+    animate player-slide { duration: root.miniplayer-mode ? 0ms : Ink.transit; easing: cubic-bezier(0.22, 0.78, 0.21, 1); }
+    // 上滑时先保留原页，完全覆盖后再卸载列表和底部播放条。
+    private property <string> shell-page: root.page-id == "now" && root.player-slide < 1 ? root.now-return-page : root.page-id;
+    private property <string> return-panel;
+    private property <bool> entered-from-dock;
+    private property <string> shell-panel: root.page-id == "now" && root.entered-from-dock ? root.return-panel : root.panel-id;
+    private property <bool> playing-in-library: root.current-track-id.starts-with("local:") || root.current-track-id.starts-with("apple-music:library-song:");
+    function explore-current(kind: string, name: string) {
+        if root.playing-in-library && kind == "album" { root.open-facet("playing-album", root.current-track-id); }
+        else if root.playing-in-library { root.local-detail(kind, name); }
+        else {
+            root.search-scope = 0;
+            root.catalog-query-text = name;
+            root.navigate("apple");
+            root.search-catalog(name);
+        }
+    }
+    function leave-player() {
+        root.miniplayer-mode = false;
+        if root.entered-from-dock { root.panel-id = root.return-panel; }
+        root.navigate(root.now-return-page);
+    }
+    private property <length> sidebar-width: root.shell-page == "now" || !root.sidebar-visible || root.miniplayer-mode ? 0px : min(root.preferred-sidebar, root.sidebar-limit);
+    private property <length> panel-width: root.shell-panel != "" && root.shell-page != "now" ? Ink.panel-width : 0px;
+    animate panel-width {duration: Ink.reduced-motion ? 0ms : root.shell-panel == "" ? 210ms : 240ms; easing: cubic-bezier(0.42, 0, 0.58, 1);}
+    // 即使右栏覆盖内容，播放条仍只占两栏之间的空间。
+    private property <length> player-space: root.width - root.sidebar-width - root.panel-width;
+    private property <bool> overlay-panel: root.shell-page == "home" || root.shell-page == "discover" || root.shell-page == "radio" || root.shell-page == "online-category";
+    private property <length> content-width: root.width - root.sidebar-width - (root.overlay-panel ? 0px : root.panel-width);
+    private property <bool> playlists-page: root.shell-page == "saved" || (root.shell-page == "lists" && root.cloud-id == "");
+    private property <bool> cloud-detail: root.shell-page == "lists" && root.cloud-id != "";
+    private property <bool> index-page: root.library || root.shell-page == "local-albums" || root.shell-page == "local-artists" || root.added || root.playlists-page;
+    private property <bool> detail-page: root.shell-page == "local-detail" || root.shell-page == "catalog-detail" || root.cloud-detail;
+    private property <length> gutter: root.shell-page == "now" || root.shell-page == "apple" || root.shell-page == "catalog-detail" || root.cloud-detail || root.overlay-panel || root.library || root.shell-page == "local-artists" ? 0px : root.added || root.shell-page == "local-albums" || root.playlists-page ? 34px : root.index-page ? 18px : 16px + 24px * root.span;
+    private property <bool> library: root.shell-page == "library";
+    private property <bool> queue: root.shell-page == "queue";
+    private property <bool> recent: root.shell-page == "recent";
+    private property <bool> added: root.shell-page == "recent-added";
+    private property <bool> filtered: root.only-favorites || root.local-query != "" || root.artist-index > 0 || root.album-index > 0;
+    private property <string> error-text: root.action-error != "" ? root.action-error : root.error-summary;
+    private property <string> discovery-share-url;
+    changed discovery-sections => { root.discovery-share-url = ""; }
+
+    forward-focus: keyboard;
+    keyboard := FocusScope {
+        enabled: !root.settings-open && !root.native-login-visible && !SoftwareUpdate.visible;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.track-detail-open {root.track-detail-open = false;}
+                else if root.dialog-kind != "" {root.dialog-kind = "";}
+                else if root.panel-id != "" {root.panel-id = "";}
+                else if root.page-id == "now" {root.leave-player();}
+                else {return reject;}
+                return accept;
+            }
+            if event.text == Key.F5 && root.overlay-panel {root.feed-refresh();return accept;}
+            if event.modifiers.control {
+                if (event.text == "r" || event.text == "R") && root.overlay-panel {root.feed-refresh();return accept;}
+                if event.text == "f" || event.text == "F" {root.focus-search();return accept;}
+                if event.text == "o" || event.text == "O" {root.choose-file();return accept;}
+                if event.text == "l" || event.text == "L" {root.menu-action("toggle-lyrics");return accept;}
+                if event.text == "j" || event.text == "J" {root.menu-action("toggle-queue");return accept;}
+                if event.text == Key.RightArrow {root.next();return accept;}
+                if event.text == Key.LeftArrow {root.previous();return accept;}
+                if event.text == Key.UpArrow {root.adjust-volume(min(1,root.volume + 0.05));return accept;}
+                if event.text == Key.DownArrow {root.adjust-volume(max(0,root.volume - 0.05));return accept;}
+            }
+            if event.modifiers.alt && event.text == Key.RightArrow {root.seek-relative(5);return accept;}
+            if event.modifiers.alt && event.text == Key.LeftArrow {root.seek-relative(-5);return accept;}
+            if event.text == Key.F11 {root.full-screen = !root.full-screen;return accept;}
+            if event.text == Key.Space && !event.repeat {root.play-pause();return accept;}
+            return reject;
+        }
+    Rectangle {
+    width: root.width; height: root.height; border-radius: 16px; clip: true;
+    background: Ink.canvas;
+    // 内容与玻璃在圆角裁切的同一离屏层内共享不透明底色。
+    Rectangle { width: parent.width; height: parent.height; background: Ink.canvas; }
+    if root.sidebar-width > 0px: Rectangle {
+        x: 0px; y: 0px; width: root.sidebar-width; height: root.height; background: Ink.navigation-base;
+    }
+    WindowMoveArea { x: root.sidebar-width; y: 0px; width: root.content-width; height: 28px; }
+    VerticalLayout {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.content-width;
+        height: root.height;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding-left: root.gutter;
+                padding-right: 0px;
+                padding-top: root.shell-page == "now" || root.shell-page == "apple" || root.shell-page == "catalog-detail" || root.cloud-detail || root.index-page || root.overlay-panel ? 0px : root.detail-page ? 8px : root.compact ? 22px : 40px;
+                padding-bottom: 0px;
+                spacing: root.library ? 0px : root.index-page ? 16px : root.detail-page ? 0px : root.compact ? 7px : 12px;
+                if root.index-page: Rectangle {
+                    height: 52px;
+                    LibraryToolbar {
+                    x: -root.gutter; width: root.content-width;
+                glass-darkness: root.light-theme ? 0 : 1;
+                    group-title: root.added && root.facet-query == "" && root.recent-album-sections.length > 0 ? root.recent-album-sections[0].title : "";
+                    title: root.page-title; songs: root.library; playlists: root.playlists-page;
+                    only-favorites: root.only-favorites; favorites-available: root.favorite-id != "" && root.signed-in;
+                    favorites(only) => {
+                        root.only-favorites = only; root.library-scroll-y = 0px;
+                        if only { root.open-cloud(root.favorite-id); }
+                    }
+                    stripes <=> root.striped-songs; cloud-icons <=> root.show-cloud-icons;
+                    artist-list: root.shell-page == "local-artists"; artist-descending: root.artist-descending;
+                    order-artists(descending) => {root.artist-descending = descending;root.library-secondary-scroll-y = 0px;}
+                    signed-in: root.signed-in; syncing: root.import-active;
+                    artists: root.artist-options; albums: root.album-options;
+                    artist-index: root.artist-index; album-index: root.album-index; sort-index: root.sort-index; sort-descending: root.sort-descending;
+                    query: root.library ? root.local-query : root.facet-query;
+                    filter(q) => {if root.library {root.local-query = q;root.search(q);} else {root.facet-query = q;}}
+                    sort(i) => {root.order-songs(i);}
+                    artist(i,name) => {root.artist-index = i;root.select-artist(i == 0,name);}
+                    album(i,name) => {root.album-index = i;root.select-album(i == 0,name);}
+                    import-files => {root.choose-file();} sync => {root.sync-library();}
+                    }
+                }
+                if !root.index-page && !root.detail-page && root.shell-page != "now" && root.shell-page != "home" && root.shell-page != "apple" && root.shell-page != "discover" && root.shell-page != "radio" && root.shell-page != "online-category": HorizontalLayout {
+                    cross-axis-alignment: center;
+                    height: root.compact ? 36px : 48px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 1px;
+                        Heading { text: root.page-title; font-size: root.compact ? 26px : 32px; }
+                    }
+                    if root.library || root.added: Action {glyph:Glyph.refresh;label:"同步资料库";icon-only:root.compact;enabled:root.signed-in && !root.import-active;activate=>{root.sync-library();}}
+                    if root.library || root.added || root.shell-page == "local-albums" || root.shell-page == "local-artists": Action {
+                        glyph: Glyph.plus;
+                        label: "导入音乐";
+                        icon-only: root.compact;
+                        primary: true;
+                        activate => { root.choose-file(); }
+                    }
+                    if root.queue: Action { label: PlaybackModes.shuffled ? "关闭随机播放" : "打开随机播放"; enabled: root.current-id != ""; activate => {root.shuffle-upcoming();} }
+                    if root.queue: Action {
+                        glyph: root.repeat-label == "单曲循环" ? Glyph.repeat-one : Glyph.repeat;
+                        label: root.repeat-label;
+                        accessible-label: "切换循环方式：" + root.repeat-label;
+                        activate => { root.cycle-repeat(); }
+                    }
+                }
+                if root.shell-page=="local-artists" || root.shell-page=="local-albums": CollectionIndex {
+                    vertical-stretch: 1;
+                    scroll-y <=> root.library-scroll-y; secondary-scroll-y <=> root.library-secondary-scroll-y;
+                    user-scrolled => {root.navigation-revision += 1;}
+                    artists: root.shell-page == "local-artists"; descending: root.artist-descending;
+                    artist-albums: root.artist-albums; artist-detail-name: root.artist-detail-name; selected-artist-id: root.selected-artist-id; artist-song-count:root.artist-song-count;
+                    artist-catalog-id: root.artist-catalog-id; artist-tracks(albums) => { return root.artist-tracks(albums); }
+                    select-artist(id) => {root.select-library-artist(id);}
+                    artist-action(action,album,track) => {root.library-artist-action(action,album,track);}
+                    rows: root.facet-query == "" ? (root.shell-page == "local-albums" ? root.album-cards : root.artist-cards) : root.filter-facets(root.shell-page == "local-albums" ? root.album-cards : root.artist-cards,root.facet-query);
+                    open(id)=>{root.open-facet(root.shell-page=="local-albums" ? "album" : "artist",id);}
+                }
+                if root.shell-page=="local-detail": LocalDetailPage {
+                    content-y <=> root.library-scroll-y; scrolled => {root.navigation-revision += 1;}
+                    width: root.content-width - root.gutter; vertical-stretch:1; title:root.local-detail-title; rows:root.local-detail-rows;
+                    facet-id: root.local-detail-facet-id; artwork: root.local-detail-artwork; artist: root.local-detail-artist;
+                    back=>{root.navigate(root.index-return-page != "" ? root.index-return-page : root.local-detail-parent);}
+                    play(i,id)=>{root.detail-play(i,id);}enqueue(id,n)=>{root.detail-enqueue(id,n);}
+                }
+                if root.queue && root.current-id != "" && !root.compact: Rectangle {
+                    height: 84px;
+                    border-radius: 12px;
+                    background: @linear-gradient(105deg, Ink.surface, root.cover-tint.mix(Ink.surface, 0.32));
+                    HorizontalLayout {
+                        cross-axis-alignment: center;
+                        padding-left: 12px;
+                        padding-right: 14px;
+                        spacing: 14px;
+                        CoverView { cover: root.displayed-artwork; width: 60px; }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Kicker { text: "当前曲目"; color: Ink.focus; }
+                            Heading { text: root.current-title; font-size: 18px; }
+                            Caption { text: root.current-artist == "" ? root.playback-summary : root.current-artist; }
+                        }
+                        Action { glyph: Glyph.expand; label: "展开播放器"; activate => { root.navigate("now"); } }
+                    }
+                }
+                if root.added && root.recent-album-sections.length > 0 && root.facet-query == "": RecentAlbums {
+                    vertical-stretch: 3; sections: root.recent-album-sections;
+                    content-y <=> root.library-scroll-y; scrolled => {root.navigation-revision += 1;}
+                    open(id) => {root.open-facet("album",id);}
+                }
+                if root.added && root.recent-album-cards.length > 0 && (root.recent-album-sections.length == 0 || root.facet-query != ""): CollectionIndex {
+                    vertical-stretch: 3;
+                    scroll-y <=> root.library-scroll-y; user-scrolled => {root.navigation-revision += 1;}
+                    rows: root.facet-query == "" ? root.recent-album-cards : root.filter-facets(root.recent-album-cards,root.facet-query);
+                    open(id) => { root.open-facet("album", id); }
+                }
+                if root.queue || root.recent: SectionLine {
+                    label: root.library ? (root.filtered ? "筛选结果" : "全部曲目") : root.queue ? "播放顺序" : root.added ? "导入的文件" : "播放记录";
+                    detail: root.library ? root.library-summary + (root.filtered ? " · 匹配 " + root.visible-library-rows.length + " 首" : "")
+                        : root.queue ? root.queue-rows.length + " 项" : root.added ? root.added-rows.length + " 首" : root.recent-rows.length + " 首";
+                }
+                if root.library || root.queue || root.recent
+                    || (root.added && root.recent-album-sections.length == 0 && (root.added-rows.length > 0 || root.recent-album-cards.length == 0)): TrackTable {
+                    stripes: root.striped-songs; cloud-icons: root.show-cloud-icons;
+                    rows: root.library ? root.visible-library-rows : root.queue ? root.queue-rows : root.added ? root.added-rows : root.recent-rows;
+                    scroll-y <=> root.library-scroll-y; user-scrolled => {root.navigation-revision += 1;}
+                    page: root.shell-page == "home" ? "recent" : root.shell-page;
+                    current-id: root.queue ? root.current-id : root.current-track-id;
+                    explore(kind,name) => { root.local-detail(kind,name); }
+                    sort-index: root.sort-index; sort-descending: root.sort-descending;
+                    sort(i) => {root.order-songs(i);}
+                    artwork: root.displayed-artwork;
+                    empty-title: root.library && root.only-favorites && root.cloud-loading ? "正在载入喜爱的歌曲…" : root.queue ? "队列为空" : root.recent || root.shell-page == "home" ? "还没有播放记录"
+                        : root.filtered ? "没有匹配的曲目" : "尚无曲目";
+                    empty-hint: root.queue ? "在音乐库中使用「加入队列」排列想听的曲目。"
+                        : root.recent || root.shell-page == "home" ? "成功开始播放的曲目会出现在这里。"
+                        : root.filtered ? "试试其他关键词，或切换艺人与专辑筛选。" : "导入音乐，或同步你的 Apple Music 资料库。";
+                    play-row(id) => {
+                        if root.queue { root.play-entry(id); } else if root.recent || root.shell-page == "home" { root.play-recent(id); }
+                        else { root.play-track(id); }
+                    }
+                    enqueue(id) => { root.enqueue(id); } enqueue-next(id) => {root.enqueue-next(id);}
+                    selected-ids <=> root.table-selected-ids;
+                    selection-range(first,last) => {return root.table-selection-range(root.shell-page,first,last);}
+                    selection-contains(ids,id) => {return root.selection-contains(ids,id);}
+                    selection-toggle(ids,id) => {return root.selection-toggle(ids,id);}
+                    enqueue-selection(ids,next) => {root.enqueue-selection(ids,next);}
+                    show-details(id) => {root.show-track-details(id);}
+                    drag-item(id) => {return root.drag-entry(id);} accept-drag(d) => {return root.accept-entry(d);}
+                    drop-item(d,id) => {root.drop-entry(d,id);}
+                    move-up(id) => { root.move-up(id); }
+                    move-down(id) => { root.move-down(id); }
+                    remove-entry(id) => { root.remove-entry(id); }
+                }
+                if root.cloud-detail: CatalogCollection {
+                    width: root.content-width; vertical-stretch: 1; playlist: true; cloud: true;
+                    resource-id: root.cloud-id; title: root.cloud-name; editable: root.cloud-editable;
+                    scroll-y <=> root.library-scroll-y; scrolled => {root.navigation-revision += 1;}
+                    cloud-rows: root.cloud-rows; cloud-playable: root.cloud-playable;
+                    cover: root.playlist-artwork(root.cloud-playlists,root.cloud-id);
+                    loading: root.cloud-loading; failed: root.cloud-library-error != ""; status: root.cloud-library-error;
+                    query <=> root.cloud-query; sort-index: root.cloud-sort-index;
+                    sort(index) => {root.cloud-sort-index = index;}
+                    cloud-order(rows, query, index) => {return root.cloud-order(rows, query, index);}
+                    play-cloud(i,id) => {root.play-cloud(root.cloud-id,i,id);}
+                    queue-cloud(i,id,next) => {root.queue-cloud(root.cloud-id,i,id,next);}
+                    queue(id,next) => {root.queue-cloud(root.cloud-id,-1,"",next);}
+                    shuffle => {root.play-cloud(root.cloud-id,-2,"");}
+                    next-page => {root.refresh-cloud();}
+                    back => {root.back-cloud(); root.navigate("saved");}
+                }
+                if root.playlists-page: PlaylistsPage {
+                    vertical-stretch: 1;
+                    scroll-y <=> root.library-scroll-y; user-scrolled => {root.navigation-revision += 1;}
+                    rows: root.facet-query == "" ? root.cloud-playlists : CloudLibrary.filter(root.cloud-playlists, root.facet-query, false);
+                    filtered: root.facet-query != ""; loading: root.import-active || root.account-restoring;
+                    library-error: root.cloud-library-error;
+                    login => {root.account-action();}
+                    open-cloud(id) => {root.open-cloud(id);root.navigate("lists");}
+                }
+                if root.shell-page == "catalog-detail": CatalogCollection {
+                    width: root.content-width - root.gutter;
+                    vertical-stretch:1;title:root.browse-title;status:root.browse-status;rows:root.browse-rows;more:root.browse-more;
+                    loading:root.browse-loading;failed:root.browse-failed;radio:root.browse-stations;
+                    cover: root.browse-cover; subtitle: root.browse-subtitle; description: root.browse-description;
+                    durations: root.browse-durations;
+                    resource-id: root.browse-id; playlist: root.browse-playlist; album: root.browse-album; artist: root.browse-artist;
+                    artist-id: root.browse-artist-id;
+                    artist-banner: root.browse-artist-banner; wide-artist: root.browse-wide-artist;
+                    editorial: root.browse-editorial; scroll-y <=> root.browse-scroll-y;
+                    backdrop: root.browse-backdrop; metadata: root.browse-metadata; footer: root.browse-footer;
+                    track-artists: root.browse-track-artists; track-albums: root.browse-track-albums;
+                    share-url: root.browse-share-url; query <=> root.browse-query;
+                    sort-index: root.browse-sort-index; sort(index) => {root.browse-sort-index = index;}
+                    shuffle => {root.browse-shuffle();}
+                    artist-play => {root.browse-artist-play();}
+                    play-row(i,id) => {root.browse-play-row(i,id);}
+                    filter(query) => {root.browse-query = query;}
+                    share(url) => {root.discovery-share-url = url;}
+                    related-sections: root.browse-related-sections;
+                    related-open(key) => {root.browse-related-open(key);}
+                    related-queue(key,next) => {root.browse-related-queue(key,next);}
+                    related-more(url,title) => {root.feed-open-page(url,title);}
+                    back=>{root.browse-back();}next-page=>{root.browse-more-items();}
+                    select(k,id)=>{root.browse-open(k,id);}queue(id,n)=>{root.browse-queue(id,n);}search-stations(t)=>{root.search-stations(t);}
+                }
+                if root.shell-page == "catalog-detail" && root.discovery-share-url != "": ShareLink {
+                    url: root.discovery-share-url; close => {root.discovery-share-url = "";}
+                }
+                if root.shell-page == "discover" || root.shell-page == "radio" || root.shell-page == "online-category" || root.shell-page == "home": VerticalLayout {
+                    vertical-stretch: 1;
+                    Rectangle {
+                        vertical-stretch: 1;
+                        OnlineFeed {
+                            left-underlap: Ink.reduced-transparency ? 0px : root.sidebar-width;
+                            x: -self.left-underlap; width: parent.width + self.left-underlap; height: parent.height;
+                            visible: root.online-page == root.shell-page;
+                            title: root.shell-page == "online-category" ? root.online-title : root.page-title;
+                            sections:root.online-sections; status:root.online-status; loading:root.online-loading;
+                            home: root.shell-page == "home"; panel-width: root.panel-width; content-ready: root.online-content-ready;
+                            radio: root.shell-page == "radio"; stations => {root.search-stations("");}
+                            top-inset: root.compact ? 22px : 49px;
+                            scroll-y <=> root.online-scroll-y;
+                            back-enabled:root.online-back-enabled;
+                            open(key)=>{root.feed-select(key);} queue(key,next)=>{root.feed-queue(key,next);}
+                            more(url,title)=>{root.feed-open-page(url,title);}
+                            refresh=>{root.feed-refresh();} back=>{root.feed-back();}
+                            share(url) => { root.discovery-share-url = url; }
+                        }
+                    }
+                    if root.discovery-share-url != "": ShareLink {
+                        url: root.discovery-share-url;
+                        close => { root.discovery-share-url = ""; }
+                    }
+                }
+                if root.shell-page == "apple": SearchPage {
+                    content-inset: 34px;
+                    vertical-stretch: 1;
+                    failed: root.catalog-failed; status: root.catalog-status;
+                    signed-in: root.signed-in; busy: root.connecting;
+                    sections: root.catalog-sections; query <=> root.catalog-query-text;
+                    suggestions: root.catalog-suggestions; suggestion-status: root.catalog-suggestion-status;
+                    recent-searches: root.recent-search-queries;
+                    categories: root.online-page == "apple" ? root.online-sections : [];
+                    category-status: root.online-page == "apple" ? root.online-status : "";
+                    category-loading: root.online-page != "apple" || root.online-loading;
+                    category-scroll-y <=> root.online-scroll-y;
+                    open-category(key)=>{root.feed-select(key);} refresh-categories=>{root.feed-refresh();}
+                    search-history-error: root.search-history-error;
+                    remember-search(q,scope) => {root.remember-search(q,scope);}
+                    clear-recent-searches(scope) => {root.clear-recent-searches(scope);}
+                    suggest(q) => {root.suggest-catalog(q);}
+                    library-albums: root.catalog-query-text == "" ? [] : root.filter-facets(root.album-cards,root.catalog-query-text);
+                    library-artists: root.catalog-query-text == "" ? [] : root.filter-facets(root.artist-cards,root.catalog-query-text);
+                    open-facet(k,id) => {root.open-facet(k,id);}
+
+                    focus-request: root.search-focus-request;
+                    scope <=> root.search-scope;
+                    library-rows: root.library-search-rows;
+                    search-library(q) => {root.search-library(q);}
+                    play-library(id) => {root.play-track(id);}
+                    enqueue-library(id,next) => {if next {root.enqueue-next(id);} else {root.enqueue(id);}}
+                    charts=>{root.browse-charts();}
+                    search(q) => { root.search-catalog(q); } select(k,id) => {root.browse-open(k,id);}
+                    enqueue(id,n)=>{root.enqueue-hit(id,n);}
+                }
+                if !root.native-login-visible && root.account-status != "" && root.shell-page == "apple": Caption {
+                    text: root.account-status; wrap: word-wrap; max-height: 50px;
+                }
+                if root.storage-message != "" && (root.shell-page=="local-detail" || root.recent || root.shell-page == "settings"): Caption {
+                    text: root.storage-message;
+                    color: #d4c0c9;
+                    wrap: word-wrap;
+                    max-height: 38px;
+                    Tooltip { text: @markdown("\{root.storage-message}"); }
+                }
+            }
+        }
+        if root.error-text != "": HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 4px;
+            spacing: 8px;
+            Rectangle { width: 4px; height: 16px; border-radius: 2px; background: Ink.accent; }
+            Caption {
+                text: root.error-text;
+                wrap: word-wrap;
+                max-height: 38px;
+                color: Ink.focus;
+                horizontal-stretch: 1;
+                Tooltip { text: @markdown("\{root.error-text}"); }
+            }
+        }
+    }
+    if root.shell-page != "now": ScrollEdge {
+        x: root.sidebar-width; y: root.height - 102px; width: root.content-width; height: 102px;
+        darkness: root.shell-page == "catalog-detail" && root.browse-artist ? 1 : root.light-theme ? 0 : 1;
+        active: !root.library && root.shell-page != "settings" && root.shell-page != "apple";
+    }
+    // 在内容之后、导航文字之前取样。横架滑入左栏，未滑动的页面只在分界处透色。
+    if root.sidebar-width > 0px: Rectangle {
+        x: 0px; y: 0px; width: root.sidebar-width; height: root.height;
+        backdrop-blur: Ink.reduced-transparency ? 0px : 34px;
+        background: Ink.reduced-transparency ? Ink.navigation-base : Ink.navigation-base.with-alpha(Ink.light-theme ? 0.50 : 0.54);
+        Rectangle { x: parent.width - 0.5px; width: 0.5px; background: Ink.line; }
+        TouchArea {}
+    }
+    if root.sidebar-width > 0px: Sidebar {
+        cache-rendering-hint: Ink.native-glass;
+        x: 0px; y: 0px; width: root.sidebar-width; height: root.height;
+        compact: root.compact; page: root.shell-page == "catalog-detail" ? root.catalog-return-page : root.shell-page;
+        navigate(id) => { root.navigate(id); }
+        signed-in: root.signed-in; restoring: root.account-restoring; connecting: root.connecting;
+        account-name: root.account-name; account-initials: root.account-initials;
+        import-active: root.import-active; import-status: root.import-status; import-progress: root.import-progress;
+        cloud-playlists: root.cloud-playlists; selected-playlist: root.cloud-id;
+        open-playlist(id) => {root.open-cloud(id);root.navigate("lists");}
+        retry-import => {root.sync-library();}
+        account => { if root.signed-in {root.settings-tab = 0;root.navigate("settings");} else {root.account-action();} }
+        close-window => {root.quit();}
+        minimize-window => {root.minimized = true;}
+        maximize-window => {root.maximized = !root.maximized;}
+    }
+    if root.shell-page != "now": PlayerDock {
+                track-id: root.current-track-id;
+                play-current => {root.play-current();}
+                show-details(id) => {root.show-track-details(id);}
+                quality-description: root.quality-description;
+                quality-label: root.quality-label;
+                open-settings => {root.settings-tab = 1;root.settings-open = true;}
+                glass-darkness: root.reduced-transparency || !root.glass-supported ? (root.light-theme ? 0 : 1) : root.dock-glass-darkness;
+                x: root.sidebar-width + (root.player-space - self.width) / 2;
+                y: root.height - self.height - 19px;
+                width: min(700px, max(220px, root.player-space - 60px));
+                artwork: root.displayed-artwork;
+                title-text: root.current-title;
+                artist-text: root.current-artist;
+                album-text: root.current-album;
+                in-library: root.playing-in-library;
+                explore(kind, name) => { root.explore-current(kind, name); }
+                state-text: root.playback-summary;
+                preparing-audio: root.preparing-audio;
+                entry-id: root.current-id;
+                elapsed: root.elapsed;
+                total: root.total;
+                duration-seconds: root.duration-seconds;
+                progress: root.progress;
+                volume: root.volume;
+                playing: root.playing;
+                can-seek: root.can-seek;
+                can-next: root.can-next;
+                can-previous: root.can-previous;
+                panel-mode: root.shell-panel; repeat-label: root.repeat-label;
+                show-lyrics => {root.panel-id = root.panel-id == "lyrics" ? "" : "lyrics";}
+                shuffle-upcoming => {root.shuffle-upcoming();} cycle-repeat => {root.cycle-repeat();}
+                show-now => {
+                    root.return-panel = root.panel-id;
+                    root.entered-from-dock = true;
+                    root.panel-id = "lyrics";
+                    root.navigate("now");
+                }
+                show-queue => { root.panel-id = root.panel-id == "queue" ? "" : "queue"; }
+                toggle-play => { if root.playing { root.pause(); } else { root.play-current(); } }
+                previous => { root.previous(); }
+                next => { root.next(); }
+                stop => { root.stop(); }
+                seek(id, v) => { root.seek(id, v); }
+                adjust-volume(v) => { root.adjust-volume(v); }
+            }
+    if (root.shell-panel != "" || root.panel-width > 0px) && root.shell-page != "now": SidePanel {
+        show-panel: root.shell-panel != "";
+        sliding: true; over-artwork: root.overlay-panel;
+        x: root.width - root.panel-width; y: 0px; width: Ink.panel-width; height: root.height;
+        panel-mode: root.shell-panel; queue-rows: root.queue-rows; entry-id: root.current-id;
+        artwork: root.displayed-artwork; playing: root.playing;
+        lyric-rows: root.lyric-rows; lyric-line: root.lyric-line; lyric-status: root.lyric-status;
+        translations: root.show-translations ? root.lyric-translations : [];
+        can-select: root.can-choose-lyrics; has-override: root.lyrics-override;
+        can-lyric-seek: root.lyrics-seekable; reduced-motion: root.reduced-motion;
+        can-clear-upcoming: root.can-clear-upcoming;
+        close-panel => {root.panel-id = "";}
+        play-entry(id) => {root.play-entry(id);} remove-entry(id) => {root.remove-entry(id);}
+        move-up(id) => {root.move-up(id);} move-down(id) => {root.move-down(id);}
+        clear-upcoming => {root.clear-upcoming();}
+        choose-lyrics => {root.choose-lyrics();} clear-lyrics => {root.clear-lyrics();}
+        lyric-seek(i) => {root.seek-lyric(root.current-id,i);}
+    }
+    if root.sidebar-width > 0px: TouchArea {
+        x: root.sidebar-width - 3px; y: 0px; width: 6px; height: root.height;
+        mouse-cursor: ew-resize;
+        moved => {
+            if self.pressed {
+                root.preferred-sidebar = clamp(root.sidebar-width + self.mouse-x - self.pressed-x, 200px, root.sidebar-limit);
+            }
+        }
+        double-clicked => { root.preferred-sidebar = Ink.sidebar-width; }
+    }
+    app-menu := ApplicationMenu {
+        x: root.sidebar-width > 0px ? root.sidebar-width - 34px : root.width - 44px; y: 14px; width: 26px; height: 26px;
+        visible: root.page-id != "now";
+        page-id: root.page-id; current-id: root.current-id; playing: root.playing; preparing-audio: root.preparing-audio;
+        can-next: root.can-next; can-previous: root.can-previous; queue-count: root.queue-rows.length;
+        volume: root.volume; repeat-label: root.repeat-label; storage-available: root.storage-available;
+        import-active: root.import-active; signed-in: root.signed-in; connecting: root.connecting;
+        account-restoring: root.account-restoring; cloud-loading: root.cloud-loading;
+        can-choose-lyrics: root.can-choose-lyrics; lyrics-override: root.lyrics-override;
+        reduced-motion: root.reduced-motion;
+        light-theme: root.light-theme; show-translations: root.show-translations;
+        lyrics-visible: root.panel-id == "lyrics"; queue-visible: root.panel-id == "queue";
+        fullscreen: root.full-screen;
+        can-toggle-panels: true; can-toggle-fullscreen: true; can-minimize: true;
+        can-focus-search: true; can-choose-library: true; can-rescan: true; can-show-about: true; can-show-shortcuts: true;
+        can-clear-upcoming: root.can-clear-upcoming; can-clear-history: root.can-clear-history;
+        can-show-selection-details: root.selected-track-id != "" || root.current-id != "";
+        can-show-selection-album: root.selected-song.album != "" && root.selected-song.album != "未知专辑";
+        can-show-selection-artist: root.selected-song.artist != "" && root.selected-song.artist != "未知艺人";
+        can-play-selection: root.selected-track-id != "";
+        can-select-all: root.library ? root.visible-library-rows.length > 0 : root.queue ? root.queue-rows.length > 0 : root.recent ? root.recent-rows.length > 0 : root.added && root.added-rows.length > 0;
+        can-enqueue-selection: root.selected-track-id != "" && !root.selected-is-queue;
+        action(id) => {root.menu-action(id);}
+    }
+    if root.page-id == "now" || root.player-slide > 0: Rectangle {
+        x: 0px; y: root.height * (1 - root.player-slide);
+        width: root.width; height: root.height;
+        NowPlayingView {
+            track-id: root.current-track-id;
+            play-current => {root.play-current();}
+            show-details(id) => {root.show-track-details(id);}
+            width: parent.width; height: parent.height;
+            duration-seconds: root.duration-seconds; quality-label: root.quality-label;
+            quality-description: root.quality-description;
+            open-settings => { root.settings-tab = 1; root.settings-open = true; }
+            explore(kind, name) => { root.explore-current(kind, name); }
+            album-text: root.current-album;
+            artwork: root.displayed-artwork;
+            cover-tint: root.cover-tint;
+            title-text: root.current-title;
+            artist-text: root.current-artist;
+            playback-label: root.playback-summary;
+            cover-status: root.cover-status;
+            lyric-status: root.lyric-status;
+            lyric-rows: root.lyric-rows;
+            translations: root.show-translations ? root.lyric-translations : [];
+            can-select: root.can-choose-lyrics;
+            has-override: root.lyrics-override;
+            choose-lyrics => {root.choose-lyrics();}
+            clear-lyrics => {root.clear-lyrics();}
+            lyric-line: root.lyric-line;
+
+            reduced-motion: root.reduced-motion;
+            entry-id: root.current-id; elapsed: root.elapsed; total: root.total;
+            progress: root.progress; volume: root.volume; playing: root.playing;
+            preparing-audio: root.preparing-audio; can-seek: root.can-seek;
+            can-next: root.can-next; can-previous: root.can-previous;
+            repeat-label: root.repeat-label; queue-rows: root.queue-rows;
+            panel-mode: root.panel-id; mini-mode <=> root.miniplayer-mode;
+            can-lyric-seek: root.lyrics-seekable; can-clear-upcoming: root.can-clear-upcoming;
+            close => {root.leave-player();}
+            show-lyrics => {root.panel-id = root.panel-id == "lyrics" ? "" : "lyrics";}
+            show-queue => {root.panel-id = root.panel-id == "queue" ? "" : "queue";}
+            close-panel => {root.panel-id = "";}
+            toggle-play => {root.play-pause();}
+            previous => {root.previous();} next => {root.next();} stop => {root.stop();}
+            seek(id,v) => {root.seek(id,v);} adjust-volume(v) => {root.adjust-volume(v);}
+            shuffle-upcoming => {root.shuffle-upcoming();} cycle-repeat => {root.cycle-repeat();}
+            play-entry(id) => {root.play-entry(id);} remove-entry(id) => {root.remove-entry(id);}
+            move-up(id) => {root.move-up(id);} move-down(id) => {root.move-down(id);}
+            lyric-seek(i) => {root.seek-lyric(root.current-id,i);}
+            clear-upcoming => {root.clear-upcoming();}
+        }
+        if !root.miniplayer-mode && !root.full-screen: WindowControls {
+            close-window => {root.quit();}
+            minimize-window => {root.minimized = true;}
+            maximize-window => {root.maximized = !root.maximized;}
+        }
+    }
+    if root.player-slide > 0 && root.player-slide < 1: TouchArea {}
+    CloudNotice { x: (root.width - self.width) / 2; y: root.height - self.height - 96px; }
+    if PlaybackModes.tuning: GlassPanel {
+        x: (root.width - self.width) / 2; y: root.height - self.height - 96px; width: 150px; height: 36px;
+        Caption { text: "正在载入电台…"; color: Ink.text; horizontal-alignment: center; }
+    }
+    if PlaybackModes.stream-url != "": Rectangle {
+        background: #00000028;
+        TouchArea { clicked => { PlaybackModes.stream(false); } }
+        GlassPanel {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: min(360px, parent.width - 20px); height: 156px; material: 2;
+            TouchArea {}
+            VerticalLayout { padding: 18px; spacing: 8px;
+                Heading { text: "在 Apple Music 中收听？"; font-size: 17px; }
+                Caption { text: "此直播或节目需要在浏览器中播放。打开后，cestbon 将暂停当前歌曲。"; wrap: word-wrap; }
+                HorizontalLayout { alignment: end; spacing: 10px;
+                    Action { label: "取消"; activate => { PlaybackModes.stream(false); } }
+                    Action { label: "打开 Apple Music"; activate => { PlaybackModes.stream(true); } }
+                }
+            }
+        }
+    }
+    if CloudLibrary.dialog != "": PlaylistDialog {
+        contains(ids, id) => {return root.selection-contains(ids, id);}
+        toggle(ids, id) => {return root.selection-toggle(ids, id);}
+    }
+    if root.dialog-requested || root.dialog-retained: ShellDialog {
+        show-dialog: root.dialog-requested;
+        kind: root.track-detail-open ? "details" : root.dialog-kind;
+        title-text: root.track-detail-title; artist: root.track-detail-artist; album: root.track-detail-album;
+        duration-text: root.track-detail-duration; source: root.track-detail-source; identity: root.track-detail-identity;
+        close => {root.dialog-kind = "";root.track-detail-open = false;root.dialog-retained = false;}
+    }
+    }
+    }
+    if root.settings-open: FocusScope {
+        focus-on-click: false; focus-on-tab-navigation: false;
+        enabled: !root.native-login-visible && !SoftwareUpdate.visible;
+        key-pressed(event) => {
+            if event.text == Key.Escape { settings-page.discard(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            background: #00000018;
+            TouchArea { clicked => { settings-page.discard(); } scroll-event => { return accept; } }
+            settings-page := SettingsPage {
+                width: min(650px, root.width - 40px); available-height: root.height - 40px;
+                x: (root.width - self.width) / 2; y: max(20px, min((root.height - 560px) / 2, root.height - self.height - 20px));
+                tab <=> root.settings-tab;
+                light-theme: root.light-theme; show-translations: root.show-translations;
+                cache-status: root.cache-status;
+                reduced-transparency: root.reduced-transparency || !root.glass-supported;
+                glass-supported: root.glass-supported;
+                reduced-motion: root.reduced-motion;
+                library-summary: root.library-summary; library-path: root.library-path;
+                signed-in: root.signed-in; restoring: root.account-restoring;
+                connecting: root.connecting; syncing: root.import-active; account-status: root.account-status;
+                transparency(on) => { root.reduced-transparency = on; root.change-transparency(on); }
+                clear-cache => { root.clear-catalog-cache(); }
+                theme(on) => { root.light-theme = on; root.change-theme(on); }
+                translations(on) => { root.show-translations = on; root.change-translations(on); }
+                account => { if !root.signed-in { root.settings-open = false; } root.account-action(); }
+                sync-library => { root.sync-library(); }
+                choose-library => { root.choose-library(); }
+                rescan => { root.rescan(); }
+                open-file => { root.choose-file(); }
+                browse-files => { root.settings-open = false; root.navigate("library"); }
+                saved-queues => { root.settings-open = false; root.navigate("saved"); }
+                toggle-reduced-motion(v) => { root.toggle-reduced-motion(v); }
+                close => { root.settings-open = false; }
+            }
+        }
+    }
+    if SoftwareUpdate.visible: UpdateDialog { width: root.width; height: root.height; }
+    if root.native-login-visible: NativeLogin {
+        width: root.width; height: root.height;
+        available: root.native-login-ready;
+        busy: root.connecting; status: root.account-status;
+        sending: root.native-sending; feedback: root.native-feedback;
+        challenge-id: root.native-challenge-id;
+        challenge-kind: root.native-challenge-kind;
+        challenge-title: root.native-challenge-title;
+        challenge-message: root.native-challenge-message;
+        choices: root.native-choices;
+        submit(u,p) => { root.native-login(u,p); }
+        answer-code(code) => { root.native-code(code); }
+        answer-choice(index) => { root.native-choice(index); }
+        account-help(create) => { root.account-help(create); }
+        cancel => { root.native-cancel(); }
+    }
+    if root.song-share-url != "": Rectangle {
+        TouchArea { clicked => {root.song-share-url = "";} }
+        GlassPanel {
+            width: min(492px, root.width - 24px); height: 62px; material: 2;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            TouchArea {}
+            ShareLink {x: 14px; y: 14px; width: parent.width - 28px; height: 34px; url: root.song-share-url;
+                close => {root.song-share-url = "";}}
+        }
+    }
+}

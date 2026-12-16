@@ -1,0 +1,45 @@
+import { Caption, Ink } from "components.slint";
+import { DialogButton, PreferenceMenu } from "dialog-controls.slint";
+
+// 设备标识由输出服务提供，不根据名称推断设备身份。
+export global AudioOutput {
+    in property <[string]> names: ["跟随系统默认设备"];
+    in property <[string]> ids: [""];
+    in-out property <int> selected-index;
+    in property <string> status: "打开设置时读取音频设备";
+    in property <bool> refreshing;
+    callback refresh();
+    callback select-device(string);
+}
+
+export global StreamingAudio {
+    in property <int> quality-index: 1;
+    callback select-quality(int);
+}
+
+export component OutputSettings inherits VerticalLayout {
+    callback select-output(string);
+    spacing: 7px;
+    init => { AudioOutput.refresh(); }
+    HorizontalLayout {
+        spacing: 9px; cross-axis-alignment: center; alignment: start;
+        PreferenceMenu {
+            width: 288px; accessible-label: "播放输出设备";
+            choices: AudioOutput.names; selected: AudioOutput.selected-index;
+            enabled: !AudioOutput.refreshing && AudioOutput.names.length > 0;
+            select(index) => { root.select-output(AudioOutput.ids[index]); }
+        }
+        DialogButton {
+            label: AudioOutput.refreshing ? "正在刷新…" : "刷新";
+            enabled: !AudioOutput.refreshing;
+            activate => { AudioOutput.refresh(); }
+        }
+    }
+    Caption { text: AudioOutput.status; wrap: word-wrap; font-size: 11px; color: Ink.text.with-alpha(0.82); }
+    if AudioOutput.selected-index > 0: HorizontalLayout {
+        spacing: 8px; cross-axis-alignment: center;
+        Caption { horizontal-stretch: 1; font-size: 11px; wrap: word-wrap;
+            text: "已固定输出设备。切换系统输出时，音乐仍会在此设备播放。"; }
+        DialogButton { label: "跟随系统"; activate => { root.select-output(""); } }
+    }
+}

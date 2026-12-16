@@ -1,0 +1,106 @@
+import { Caption, Ink } from "components.slint";
+import { DialogButton, DialogSurface } from "dialog-controls.slint";
+import { ScrollView } from "scrolling.slint";
+
+export enum UpdatePhase { idle, checking, current, available, downloading, cancelling, verifying, ready, installing, installed, failed }
+export enum UpdateAction { check, download, cancel, install, discard }
+
+export global SoftwareUpdate {
+    in-out property <bool> visible;
+    in property <UpdatePhase> phase;
+    in property <string> current-version;
+    in property <string> target-version;
+    in property <string> notes;
+    in property <string> size;
+    in property <string> message;
+    in property <float> progress;
+    callback action(UpdateAction);
+    out property <bool> can-check: phase == UpdatePhase.idle || phase == UpdatePhase.current || phase == UpdatePhase.failed;
+    out property <string> entry: can-check ? "检查更新…" : "查看更新…";
+    public function open() {
+        visible = true;
+        if can-check { action(UpdateAction.check); }
+    }
+}
+
+export component UpdateDialog inherits FocusScope {
+    private property <UpdatePhase> phase: SoftwareUpdate.phase;
+    private property <bool> installing: root.phase == UpdatePhase.installing;
+    private property <bool> downloading: root.phase == UpdatePhase.downloading;
+    private property <bool> ready: root.phase == UpdatePhase.ready;
+    private property <bool> available: root.phase == UpdatePhase.available;
+    private property <string> heading: root.phase == UpdatePhase.checking ? "正在检查更新…"
+        : root.phase == UpdatePhase.current ? "已是最新版本"
+        : root.available ? "发现新版本"
+        : root.downloading ? "正在下载更新"
+        : root.phase == UpdatePhase.cancelling ? "正在取消下载…"
+        : root.phase == UpdatePhase.verifying ? "正在校验安装包…"
+        : root.ready ? "更新已准备好"
+        : root.installing ? "正在安装更新…"
+        : root.phase == UpdatePhase.installed ? "更新已安装"
+        : root.phase == UpdatePhase.failed ? "未能完成更新" : "软件更新";
+    function dismiss() { if !root.installing { SoftwareUpdate.visible = false; } }
+    init => { close.focus(); }
+    // 每次切换阶段都可能移除刚按下的按钮。将焦点交还给不会触发安装的控件。
+    changed phase => { if root.installing { root.focus(); } else { close.focus(); } }
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape { root.dismiss(); return accept; }
+        return reject;
+    }
+    Rectangle {
+        background: #00000032;
+        TouchArea { clicked => { root.dismiss(); } scroll-event => { return accept; } }
+        DialogSurface {
+            width: min(466px, root.width - 40px); height: content.preferred-height;
+            x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+            content := VerticalLayout {
+                padding: 24px; spacing: 16px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 14px; cross-axis-alignment: center;
+                    Image { width: 60px; height: 60px; source: @image-url("../../../packaging/cestbon.png"); }
+                    VerticalLayout {
+                        spacing: 5px; alignment: center;
+                        Caption { text: root.heading; color: Ink.text; font-size: 18px; font-weight: 650; }
+                        Caption { text: "Cestbon  " + SoftwareUpdate.current-version
+                            + (SoftwareUpdate.target-version == "" ? "" : "  →  " + SoftwareUpdate.target-version + "   ·   " + SoftwareUpdate.size); }
+                    }
+                }
+                if root.available && SoftwareUpdate.notes != "": Rectangle {
+                    border-radius: 8px; background: Ink.surface;
+                    height: min(148px, notes.preferred-height + 20px);
+                    ScrollView {
+                        x: 10px; y: 10px; width: parent.width - 20px; height: parent.height - 20px;
+                        content-width: self.width; content-height: notes.preferred-height;
+                        notes := Text { width: parent.width - 12px; height: self.preferred-height; wrap: word-wrap;
+                            text: SoftwareUpdate.notes; color: Ink.text; font-size: 13px; }
+                    }
+                }
+                if root.downloading: Rectangle {
+                    height: 6px; border-radius: 3px; background: Ink.text.with-alpha(0.11);
+                    accessible-role: progress-indicator; accessible-label: "更新下载进度";
+                    accessible-value-minimum: 0; accessible-value-maximum: 1; accessible-value: SoftwareUpdate.progress;
+                    Rectangle { x: 0px; width: parent.width * SoftwareUpdate.progress; border-radius: 3px; background: Ink.navigation; }
+                }
+                Caption {
+                    text: SoftwareUpdate.message; color: Ink.text; wrap: word-wrap;
+                    max-height: 90px;
+                }
+                HorizontalLayout {
+                    alignment: end; spacing: 8px;
+                    if root.ready: DialogButton { label: "丢弃安装包"; activate => { SoftwareUpdate.action(UpdateAction.discard); root.dismiss(); } }
+                    close := DialogButton {
+                        label: root.downloading ? "后台下载" : root.available || root.ready ? "稍后" : "关闭";
+                        enabled: !root.installing;
+                        activate => { root.dismiss(); }
+                    }
+                    if root.downloading: DialogButton { label: "取消下载"; activate => { SoftwareUpdate.action(UpdateAction.cancel); } }
+                    if root.available: DialogButton { label: "重新检查"; activate => { SoftwareUpdate.action(UpdateAction.check); } }
+                    if root.available: DialogButton { label: "下载更新"; primary: true; activate => { SoftwareUpdate.action(UpdateAction.download); } }
+                    if root.ready: DialogButton { label: "授权并安装"; primary: true; activate => { SoftwareUpdate.action(UpdateAction.install); } }
+                    if SoftwareUpdate.can-check: DialogButton { label: "重新检查"; primary: true; activate => { SoftwareUpdate.action(UpdateAction.check); } }
+                }
+            }
+        }
+    }
+}

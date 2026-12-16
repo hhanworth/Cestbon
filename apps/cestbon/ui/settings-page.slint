@@ -1,0 +1,312 @@
+import { ScrollView } from "scrolling.slint";
+import { Caption, Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { AudioOutput, OutputSettings, StreamingAudio } from "output-settings.slint";
+import { Checkmark, DialogButton, DialogSurface, PreferenceMenu } from "dialog-controls.slint";
+import { PlaybackModes } from "shell-player.slint";
+import { SoftwareUpdate } from "software-update.slint";
+
+component Gear inherits Path {
+    in property <color> ink;
+    width: 21px; height: self.width;
+    viewbox-width: 24; viewbox-height: 24;
+    stroke: root.ink; stroke-width: self.width * 0.079; stroke-line-join: round; stroke-line-cap: round;
+    commands: "M10.3 1.5h3.4l.8 2.7 1.4.6 2.5-1.3 2.2 2.3-1.3 2.5.6 1.4 2.6.8v3.2l-2.6.8-.6 1.4 1.3 2.5-2.3 2.2-2.5-1.3-1.4.6-.8 2.6h-3.2l-.8-2.6-1.4-.6-2.5 1.3-2.3-2.3 1.3-2.5-.6-1.4-2.6-.8v-3.2l2.6-.8.6-1.4-1.3-2.5 2.3-2.3 2.5 1.3 1.4-.6Z M8.6 12a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0Z";
+}
+
+component PreferenceTab inherits Pressable {
+    in property <int> index;
+    in property <bool> selected;
+    in property <string> label;
+    private property <color> ink: root.selected ? Ink.navigation : Ink.text.with-alpha(0.64);
+    width: 56px; height: 50px; border-radius: 8px;
+    accessible-label: root.label + "设置";
+    accessible-item-selectable: true; accessible-item-selected: root.selected;
+    background: root.held ? Ink.text.with-alpha(0.11) : root.selected ? Ink.text.with-alpha(0.045) : root.hovered ? Ink.text.with-alpha(0.035) : transparent;
+    border-color: root.focused ? Ink.navigation.with-alpha(0.7) : root.selected ? Ink.line : transparent;
+    animate background { duration: Ink.feedback; }
+    if root.index == 0: Gear { x: 17px; y: 6px; width: 22px; ink: root.ink; }
+    if root.index == 1: Rectangle {
+        x: 18px; y: 7px; width: 20px; height: 20px; border-radius: 10px;
+        border-width: 1.6px; border-color: root.ink;
+        Icon { x: 5px; y: 5px; width: 10px; glyph: Glyph.play; ink: root.ink; }
+    }
+    if root.index == 2: Path {
+        x: 17px; y: 6px; width: 22px; height: 22px; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.ink; stroke-width: 1.7px; stroke-line-join: round;
+        commands: "M2 6Q2 4 4 4H9L11 6H20Q22 6 22 8V19Q22 21 20 21H4Q2 21 2 19ZM2 9H22";
+    }
+    if root.index == 3: Gear { x: 13px; y: 6px; width: 16px; ink: root.ink; }
+    if root.index == 3: Gear { x: 29px; y: 14px; width: 13px; ink: root.ink; }
+    Caption { y: 28px; height: 18px; text: root.label; horizontal-alignment: center; color: root.ink; font-size: 11px; accessible-role: none; }
+}
+
+component Note inherits Text {
+    color: Ink.text.with-alpha(0.84); font-size: 11px; wrap: word-wrap;
+}
+component Rule inherits Rectangle { height: 1px; background: Ink.line; }
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <length> indent: 145px;
+    spacing: 5px;
+    Caption { width: root.indent; height: 25px; horizontal-alignment: right;
+        text: root.label == "" ? "" : root.label + "："; color: Ink.text; }
+    VerticalLayout { spacing: 6px; horizontal-stretch: 1; @children }
+}
+component CheckOption inherits Pressable {
+    in property <string> label;
+    in property <string> detail;
+    in property <bool> checked;
+    height: 25px; border-radius: 5px;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: checkbox;
+    accessible-checkable: true; accessible-checked: root.checked;
+    accessible-label: root.label + (root.detail == "" ? "" : "，" + root.detail);
+    Rectangle {
+        x: 1px; y: 4.5px; width: 16px; height: 16px; border-radius: 4.5px;
+        background: root.checked ? (root.held ? #0053c6 : #0878f4) : Ink.text.with-alpha(root.held ? 0.22 : root.hovered ? 0.16 : 0.11);
+        animate background { duration: Ink.feedback; }
+        if root.checked: Checkmark { x: 1px; y: 1px; }
+    }
+    Caption { x: 23px; width: parent.width - 26px; text: root.label; color: Ink.text; accessible-role: none; }
+}
+
+export component SettingsPage inherits DialogSurface {
+    in property <bool> light-theme;
+    in property <bool> show-translations;
+    in property <bool> reduced-transparency;
+    in property <bool> glass-supported: true;
+    in property <bool> reduced-motion;
+    in property <string> cache-status;
+    in property <string> library-summary;
+    in property <string> library-path;
+    in property <bool> signed-in;
+    in property <bool> restoring;
+    in property <bool> connecting;
+    in property <bool> syncing;
+    in property <string> account-status;
+    in-out property <int> tab;
+    in property <length> available-height;
+    callback theme(bool);
+    callback translations(bool);
+    callback transparency(bool);
+    callback toggle-reduced-motion(bool);
+    callback clear-cache();
+    callback account();
+    callback sync-library();
+    callback choose-library();
+    callback rescan();
+    callback browse-files();
+    callback saved-queues();
+    callback open-file();
+    callback close();
+    private property <[string]> tabs: ["通用", "播放", "文件", "高级"];
+    private property <int> streaming-quality: StreamingAudio.quality-index;
+    private property <int> last-lossless-quality: 1;
+    private property <bool> help;
+    private property <bool> initial-light;
+    private property <bool> initial-transparency;
+    private property <bool> initial-translations;
+    private property <bool> initial-motion;
+    private property <bool> transition-changed;
+    private property <bool> autoplay-changed;
+    private property <int> initial-quality;
+    private property <string> initial-output;
+    private property <bool> output-changed;
+    private property <bool> quality-changed;
+    private property <bool> motion-changed;
+    init => {
+        root.initial-light = root.light-theme;
+        root.initial-transparency = root.reduced-transparency;
+        root.initial-translations = root.show-translations;
+        root.initial-motion = root.reduced-motion;
+        root.initial-quality = root.streaming-quality;
+        if root.streaming-quality > 0 { root.last-lossless-quality = root.streaming-quality; }
+        cancel.focus();
+    }
+    changed streaming-quality => {
+        if root.streaming-quality > 0 { root.last-lossless-quality = root.streaming-quality; }
+    }
+    function select-quality(index: int) { root.quality-changed = true; StreamingAudio.select-quality(index); }
+    // Changing autoplay also changes repeat and the queue. Only apply on confirmation.
+    function commit-playback() {
+        if root.transition-changed { PlaybackModes.toggle-auto-mix(); }
+        if root.autoplay-changed { PlaybackModes.toggle-autoplay(); }
+    }
+    public function discard() {
+        if root.initial-light != root.light-theme { root.theme(root.initial-light); }
+        if root.initial-transparency != root.reduced-transparency && root.glass-supported { root.transparency(root.initial-transparency); }
+        if root.initial-translations != root.show-translations { root.translations(root.initial-translations); }
+        if root.motion-changed { root.toggle-reduced-motion(root.initial-motion); }
+        if root.output-changed { AudioOutput.select-device(root.initial-output); }
+        if root.quality-changed { StreamingAudio.select-quality(root.initial-quality); }
+        root.close();
+    }
+    changed tab => { body.content-y = 0px; root.help = false; }
+    height: min(root.available-height, contents.preferred-height + 149px);
+    animate height { duration: Ink.popover; easing: ease-out; }
+    FocusScope { width: 0px; height: 0px; focus-on-click: false;
+        focus-changed-event => { if self.has-focus { done.focus(); } } }
+    cancel := DialogButton {
+        x: root.width - 132px; y: root.height - 47px; width: 50px;
+        label: "取消"; accessible-label: "关闭设置"; activate => { root.discard(); }
+    }
+    Caption { y: 5px; height: 21px; text: root.tabs[root.tab]; color: Ink.text; font-weight: 600; horizontal-alignment: center; }
+    HorizontalLayout {
+        y: 30px; height: 50px; alignment: center;
+        for name[i] in root.tabs: PreferenceTab { index: i; label: name; selected: root.tab == i; activate => { root.tab = i; } }
+    }
+    Rule { y: 88px; }
+    body := ScrollView {
+        y: 89px; width: root.width; height: max(0px, root.height - 149px);
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width; content-height: contents.preferred-height;
+        contents := VerticalLayout {
+            x: 20px; width: body.visible-width - 40px; height: self.preferred-height;
+            padding-top: 16px; padding-bottom: 17px; spacing: 12px;
+            if root.tab == 0: VerticalLayout {
+                spacing: 12px;
+                Row {
+                    label: "Apple Music";
+                    HorizontalLayout { cross-axis-alignment: center; spacing: 10px; alignment: start;
+                        Caption { text: root.signed-in ? "已登录 Apple 账户" : root.restoring ? "正在恢复会话…" : "Apple 账户"; color: Ink.text; font-weight: 550; }
+                        DialogButton { label: root.signed-in ? "退出登录" : "登录"; enabled: !root.connecting && !root.restoring;
+                            activate => { if !root.signed-in { root.commit-playback(); } root.account(); } }
+                    }
+                    Note { text: root.account-status != "" ? root.account-status : root.signed-in ? "可以访问你的 Apple Music 资料库和播放列表。" : "登录后可访问你的 Apple Music 资料库、播放列表和个性化推荐。"; }
+                }
+                if root.signed-in: Row {
+                    label: "资料库";
+                    HorizontalLayout { alignment: start;
+                        DialogButton { label: root.syncing ? "正在同步…" : "同步云端资料库"; enabled: !root.syncing; activate => { root.sync-library(); } }
+                    }
+                    Note { text: "更新在其他设备上添加的歌曲、专辑和播放列表。"; }
+                }
+                Rule {}
+                Row {
+                    label: "窗口外观";
+                    HorizontalLayout { alignment: start;
+                        PreferenceMenu { width: 92px; accessible-label: "窗口外观"; choices: ["浅色", "深色"];
+                            selected: root.light-theme ? 0 : 1; select(index) => { root.theme(index == 0); } }
+                    }
+                }
+                Row { label: "显示";
+                    CheckOption { label: "降低透明度"; detail: root.glass-supported ? "使用不透明表面" : "当前渲染器使用不透明表面";
+                        enabled: root.glass-supported; checked: root.reduced-transparency; activate => { root.transparency(!root.reduced-transparency); } }
+                    CheckOption { label: "减少动态效果"; detail: "停止动态封面，减少界面与歌词动画";
+                        checked: root.reduced-motion; activate => { root.motion-changed = true; root.toggle-reduced-motion(!root.reduced-motion); } }
+                    Note { text: "减少动态效果会停用动态封面，并简化歌词和窗口动画。"; }
+                }
+                Rule {}
+                Row { label: "歌词";
+                    CheckOption { label: "显示歌词翻译"; detail: "显示歌词文件提供的翻译";
+                        checked: root.show-translations; activate => { root.translations(!root.show-translations); } }
+                    Note { text: "有翻译时，在原文下方显示译文。"; }
+                }
+            }
+            if root.tab == 1: VerticalLayout {
+                spacing: 12px;
+                Row { indent: 86px;
+                    CheckOption { label: "歌曲过渡"; checked: PlaybackModes.auto-mix != root.transition-changed; activate => { root.transition-changed = !root.transition-changed; } }
+                    Note { text: "自动过渡会根据歌曲的节奏选择衔接时机。"; }
+                    CheckOption { label: "自动播放"; checked: PlaybackModes.autoplay != root.autoplay-changed; activate => { root.autoplay-changed = !root.autoplay-changed; } }
+                    Note { text: "待播清单播放完毕后，继续播放相似的歌曲。"; }
+                }
+                Rule {}
+                Row { indent: 86px;
+                    Caption { text: "无损音频"; color: Ink.text; font-weight: 650; }
+                    CheckOption { label: "启用无损音频"; detail: "完整保留录音中的声音细节";
+                        checked: root.streaming-quality > 0; activate => { root.select-quality(root.streaming-quality > 0 ? 0 : root.last-lossless-quality); } }
+                }
+                Row { label: "流播放"; indent: 86px;
+                    HorizontalLayout { alignment: start;
+                        PreferenceMenu { width: 300px; accessible-label: "流播放音频质量";
+                            choices: ["高质量", "无损", "高解析度无损"];
+                            descriptions: ["高质量（AAC 256 kbps）", "无损（ALAC，最高 24 位/48 kHz）", "高解析度无损（ALAC，最高 24 位/192 kHz）"];
+                            selected: root.streaming-quality; select(index) => { root.select-quality(index); } }
+                    }
+                    Note { text: "更改音质会在下一首歌生效。无损音频会使用更多流量，高解析度无损需要兼容的音频设备。"; }
+                }
+                Rule {}
+                Row { label: "声音输出"; indent: 86px;
+                    OutputSettings {
+                        select-output(id) => {
+                            if !root.output-changed { root.initial-output = AudioOutput.ids[AudioOutput.selected-index]; }
+                            root.output-changed = true;
+                            AudioOutput.select-device(id);
+                        }
+                    }
+                }
+            }
+            if root.tab == 2: VerticalLayout {
+                spacing: 12px;
+                Row { label: "媒体位置"; indent: 90px;
+                    HorizontalLayout { spacing: 6px; cross-axis-alignment: center;
+                        Icon { glyph: Glyph.folder; width: 17px; ink: Ink.navigation; }
+                        Caption { horizontal-stretch: 1; text: root.library-path == "" ? "尚未选择音乐目录" : root.library-path; color: Ink.text;
+                            Tooltip { text: @markdown("\{root.library-path}"); } }
+                    }
+                    HorizontalLayout { alignment: start; spacing: 8px;
+                        DialogButton { label: "选择音乐目录…"; activate => { root.choose-library(); } }
+                        DialogButton { label: "重新扫描"; enabled: root.library-path != ""; activate => { root.rescan(); } }
+                        DialogButton { label: "打开歌曲…"; activate => { root.open-file(); } }
+                    }
+                    Note { text: "导入时保留文件的原始位置，不会移动或复制你的音乐。"; }
+                }
+                Rule {}
+                Row { label: "资料库"; indent: 90px;
+                    Caption { text: root.library-summary; color: Ink.text; height: 25px; }
+                    HorizontalLayout { alignment: start; spacing: 8px;
+                        DialogButton { label: "浏览歌曲"; activate => { root.commit-playback(); root.browse-files(); } }
+                        DialogButton { label: "管理播放列表"; activate => { root.commit-playback(); root.saved-queues(); } }
+                    }
+                }
+            }
+            if root.tab == 3: VerticalLayout {
+                spacing: 12px;
+                Row { label: "软件更新";
+                    HorizontalLayout { alignment: start; spacing: 10px; cross-axis-alignment: center;
+                        Caption { text: "Cestbon " + SoftwareUpdate.current-version; color: Ink.text; }
+                        DialogButton { label: SoftwareUpdate.entry; activate => { SoftwareUpdate.open(); } }
+                    }
+                    Note { text: "从 GitHub Releases 获取适用于 Arch Linux x86_64 的正式版。"; }
+                }
+                Rule {}
+                Row { label: "音乐目录";
+                    HorizontalLayout { alignment: start;
+                        DialogButton { label: "清除目录凭据缓存"; activate => { root.clear-cache(); } }
+                    }
+                    Note { text: "在线内容无法加载时，可以让 Cestbon 重新获取目录凭据。Apple 账户、资料库和音乐文件会保留。"; }
+                    if root.cache-status != "": Note { text: root.cache-status; }
+                }
+                Rule {}
+                Row { label: "辅助功能";
+                    CheckOption { label: "播放动态封面"; checked: !root.reduced-motion;
+                        activate => { root.motion-changed = true; root.toggle-reduced-motion(!root.reduced-motion); } }
+                    Note { text: "此选项与“通用”中的“减少动态效果”联动。停用后，歌词和窗口动画也会简化。"; }
+                }
+            }
+            if root.help: VerticalLayout { spacing: 9px;
+                Rule {}
+                Note { text: root.tab == 0 ? "登录后，播放器会在启动时自动同步资料库。退出登录将移除此电脑上的 Apple Music 会话。"
+                    : root.tab == 1 ? "选择“跟随系统默认设备”后，切换到蓝牙耳机时无需在这里重新选择输出设备。"
+                    : root.tab == 2 ? "选择一个音乐目录即可导入其中的歌曲。目录里的文件发生变化后，点按“重新扫描”更新资料库。"
+                    : "清除凭据缓存后，重新载入主页或再次搜索即可连接音乐目录。"; }
+            }
+        }
+    }
+    Rule { y: parent.height - 60px; }
+    help-button := Pressable {
+        x: 20px; y: parent.height - 47px; width: 24px; height: 24px; border-radius: 12px;
+        accessible-label: "设置帮助";
+        background: root.help ? Ink.navigation : Ink.text.with-alpha(self.held ? 0.18 : self.hovered ? 0.13 : 0.08);
+        Caption { text: "?"; color: root.help ? white : Ink.text; font-size: 15px; horizontal-alignment: center; accessible-role: none; }
+        activate => { root.help = !root.help; if root.help { body.content-y = min(0px, body.height - body.content-height); } }
+    }
+    done := DialogButton {
+        x: root.width - 70px; y: root.height - 47px; width: 50px; label: "好";
+        accessible-label: "完成"; primary: true; activate => { root.commit-playback(); root.close(); }
+    }
+    FocusScope { width: 0px; height: 0px; focus-on-click: false;
+        focus-changed-event => { if self.has-focus { cancel.focus(); } } }
+}

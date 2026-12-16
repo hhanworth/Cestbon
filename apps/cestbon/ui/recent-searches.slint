@@ -1,0 +1,78 @@
+import { ScrollView } from "scrolling.slint";
+import { Action, Caption, Heading, Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { FeedContents, FeedShelf } from "online-feed.slint";
+
+export component RecentSearches inherits ScrollView {
+    in-out property <length> scroll-y <=> root.content-y;
+    in property <[string]> queries;
+    in property <length> content-inset;
+    in property <length> top-inset;
+    in property <length> toolbar-height: 52px;
+    in property <bool> catalog;
+    callback submit(string);
+    callback clear();
+    callback charts();
+    in property <[FeedShelf]> categories;
+    in property <string> category-status;
+    in property <bool> category-loading;
+    callback open-category(string);
+    callback refresh-categories();
+    horizontal-scrollbar-policy: always-off;
+    vertical-scrollbar-policy: root.catalog && root.content-height > root.height ? always-on : as-needed;
+    vertical-scrollbar-inset-top: root.toolbar-height;
+    vertical-scrollbar-inset-bottom: 14px;
+    content-width: self.width;
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: root.width;
+        height: self.preferred-height;
+        padding-left: root.content-inset;
+        padding-right: root.content-inset;
+        padding-top: root.top-inset;
+        padding-bottom: 86px;
+        spacing: 8px;
+        alignment: start;
+        if root.queries.length > 0: HorizontalLayout {
+            height: 28px;
+            cross-axis-alignment: center;
+            Heading { text: "最近搜索"; font-size: 15px; horizontal-stretch: 1; }
+            if root.queries.length > 0: Action {
+                label: "清除"; accessible-label: "清空最近搜索"; quiet: true; tinted: true; height: 28px;
+                activate => { root.clear(); }
+            }
+        }
+        if root.queries.length > 0: Rectangle {
+            private property <int> columns: max(1, floor((self.width + 20px) / 278px));
+            private property <length> card-width: min(258px, self.width);
+            height: ceil(root.queries.length / self.columns) * 90px;
+        for query[i] in root.queries: Pressable {
+            x: mod(i, parent.columns) * (parent.card-width + 20px);
+            y: floor(i / parent.columns) * 90px;
+            width: parent.card-width; height: 70px;
+            border-radius: 9px;
+            accessible-label: "最近搜索：" + query;
+            background: self.held ? Ink.text.with-alpha(0.18) : self.hovered ? Ink.text.with-alpha(0.13) : Ink.raised;
+            animate background { duration: Ink.feedback; easing: ease-out; }
+            activate => { root.submit(query); }
+            HorizontalLayout {
+                padding-left: 14px; padding-right: 14px; spacing: 12px;
+                cross-axis-alignment: center;
+                Rectangle { width: 42px; height: 42px; border-radius: 6px; background: Ink.surface;
+                    Icon { x: 11px; y: 11px; glyph: Glyph.history; ink: Ink.muted; width: 20px; }
+                }
+                VerticalLayout { alignment: center; spacing: 2px; horizontal-stretch: 1;
+                    Caption { text: query; color: Ink.text; font-size: 14px; }
+                    Caption { text: root.catalog ? "音乐搜索" : "资料库搜索"; font-size: 12px; }
+                }
+            }
+        }
+        }
+        if root.catalog && root.category-status != "": HorizontalLayout {
+            alignment: start; spacing: 12px;
+            Caption {text: root.category-status; wrap: word-wrap; horizontal-stretch: 1;}
+            Action {label:"刷新类别"; glyph:Glyph.refresh; icon-only:true; quiet:true; enabled:!root.category-loading; activate=>{root.refresh-categories();}}
+        }
+        if root.catalog: FeedContents { sections: root.categories; viewport-top: root.absolute-position.y; viewport-bottom: root.absolute-position.y + root.height; open(key) => {root.open-category(key);} }
+    }
+}

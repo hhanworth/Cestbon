@@ -1,0 +1,54 @@
+export global MotionArt {
+    in-out property <bool> enabled;
+    in-out property <length> viewport-width;
+    in-out property <length> viewport-height;
+    in property <[string]> keys;
+    in property <[image]> frames;
+    in-out property <string> playing-id;
+    in-out property <string> detail-kind;
+    in-out property <string> detail-id;
+    callback request(string, string, string, int, length);
+}
+
+export component MotionArtwork inherits Rectangle {
+    in property <image> still;
+    in property <string> artwork-key;
+    in property <string> kind;
+    in property <string> resource-id;
+    in property <int> layout;
+    in property <bool> inset-still;
+    in property <bool> in-viewport: root.absolute-position.y + root.height > 0px && root.absolute-position.y < MotionArt.viewport-height
+        && root.absolute-position.x + root.width > 0px && root.absolute-position.x < MotionArt.viewport-width;
+    private property <bool> animate-art: MotionArt.enabled && root.width > 96px && root.height > 96px
+        && root.resource-id != "" && root.in-viewport;
+    private property <int> slot: !root.animate-art || MotionArt.keys.length < 4 ? -1
+        : MotionArt.keys[0] == root.artwork-key ? 0 : MotionArt.keys[1] == root.artwork-key ? 1
+        : MotionArt.keys[2] == root.artwork-key ? 2 : MotionArt.keys[3] == root.artwork-key ? 3 : -1;
+    private property <float> reveal: root.slot >= 0 ? 1 : 0;
+    animate reveal { duration: root.slot >= 0 ? 160ms : 0ms; easing: ease-out; }
+    function request() {
+        if root.animate-art { MotionArt.request(root.artwork-key, root.kind, root.resource-id, root.layout, max(root.width, root.height)); }
+    }
+    init => { root.request(); }
+    changed animate-art => { root.request(); }
+    Timer { interval: 160ms; running: root.animate-art; triggered => { root.request(); } }
+    if root.reveal < 1 && root.inset-still: Rectangle {
+        // 用封面中心色作衬底，保留方形封面的完整构图与下方的文字区。
+        Image {
+            source: root.still; width: parent.width; height: parent.height; image-fit: fill;
+            source-clip-x: floor(root.still.width / 2); source-clip-y: floor(root.still.height / 2);
+            source-clip-width: 1; source-clip-height: 1;
+        }
+        Rectangle { background: #00000055; }
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: 16px;
+            width: min(parent.width - 32px, parent.height - 100px); height: self.width;
+            border-radius: 7px; clip: true;
+            Image { source: root.still; image-fit: contain; width: parent.width; height: parent.height; }
+        }
+    }
+    Image { visible: root.reveal < 1 && !root.inset-still; source: root.still; image-fit: cover; width: parent.width; height: parent.height; }
+    if root.slot >= 0: Image {
+        opacity: root.reveal; source: MotionArt.frames[root.slot]; image-fit: cover; width: parent.width; height: parent.height;
+    }
+}

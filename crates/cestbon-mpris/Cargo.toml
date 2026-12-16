@@ -1,0 +1,15 @@
+[package]
+name = "cestbon-mpris"
+description = "MPRIS adapter boundary for Cestbon"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+tokio.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+futures-util.workspace = true
+tokio = { workspace = true, features = ["io-util", "process", "time"] }

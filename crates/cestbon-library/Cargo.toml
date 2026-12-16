@@ -1,0 +1,13 @@
+[package]
+name = "cestbon-library"
+description = "Local music library scanning service for Cestbon"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+image.workspace = true
+cestbon-domain.workspace = true
+lofty.workspace = true
+cestbon-lyrics.workspace = true

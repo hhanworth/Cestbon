@@ -1,0 +1,38 @@
+[package]
+name = "cestbon"
+description = "Cestbon desktop application shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+i-slint-renderer-femtovg.workspace = true
+ashpd = { workspace = true, features = ["open_uri"] }
+aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["non-fips"] }
+cestbon-application.workspace = true
+cestbon-config.workspace = true
+cestbon-domain.workspace = true
+cestbon-bridge = { path = "../../crates/cestbon-bridge" }
+cestbon-library.workspace = true
+cestbon-lyrics.workspace = true
+cestbon-mpris.workspace = true
+cestbon-persistence.workspace = true
+hex = "=0.4.3"
+reqwest.workspace = true
+rustix = { version = "=1.1.6", features = ["fs"] }
+semver = "=1.0.28"
+serde.workspace = true
+serde_json.workspace = true
+slint = { workspace = true, features = ["unstable-winit-030"] }
+tokio = { workspace = true, features = ["process", "io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus.workspace = true
+url.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"

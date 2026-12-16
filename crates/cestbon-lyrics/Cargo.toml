@@ -1,0 +1,14 @@
+[package]
+name = "cestbon-lyrics"
+description = "Provider-independent lyrics model and playback-position synchronizer for Cestbon"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+roxmltree.workspace = true

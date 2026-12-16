@@ -1,0 +1,170 @@
+import { MusicMenu } from "music-menu.slint";
+import { CloudLibrary } from "cloud-library.slint";
+import { ScrollView } from "scrolling.slint";
+
+import { Caption, Heading, Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { MoreButton } from "shell-collection.slint";
+
+export struct CatalogRow { id: string, kind: string, title: string, detail: string, share-url: string, cover: image }
+export struct ResultSection { name: string, shelf: bool, top: bool, items: [CatalogRow] }
+
+export component Art inherits Rectangle {
+    in property <CatalogRow> hit;
+    height: self.width;
+    border-radius: root.hit.kind == "艺人" ? self.width / 2 : 6px;
+    clip: true;
+    background: Ink.surface;
+    accessible-role: image;
+    accessible-label: root.hit.title + (root.hit.cover.width > 0 ? "的封面" : "，暂无封面");
+    if root.hit.cover.width > 0: Image { source: root.hit.cover; width: parent.width; height: parent.height; image-fit: cover; }
+    if root.hit.cover.width == 0: Icon {
+        x: (parent.width - self.width) / 2; y: self.x; width: parent.width * 0.38;
+        glyph: root.hit.kind == "播放列表" ? Glyph.lists : root.hit.kind == "艺人" ? Glyph.account : root.hit.kind == "电台" ? Glyph.globe : Glyph.record;
+        ink: Ink.muted;
+    }
+}
+
+export component CatalogMenu inherits MusicMenu {
+    in property <CatalogRow> hit;
+    in property <bool> busy;
+    kind: root.hit.kind; resource-id: root.hit.id; catalog: true;
+    title: root.hit.title; artist: root.hit.detail;
+    private property <bool> song: root.kind == "歌曲";
+    private property <bool> group: root.kind == "专辑" || root.kind == "播放列表";
+    can-describe: root.song; share-url: root.hit.share-url;
+    playable: root.group || root.kind == "电台" || (root.song && !root.busy); can-shuffle: root.group;
+    can-queue: root.song || root.group;
+    open-label: root.song || root.kind == "电台" ? "" : "查看" + root.kind;
+    play => { if root.song || root.kind == "电台" { root.open(); } else { CloudLibrary.play-collection(root.kind, root.resource-id, "play"); } }
+    shuffle => { CloudLibrary.play-collection(root.kind, root.resource-id, "shuffle"); }
+    @children
+}
+
+export component SearchResults inherits ScrollView {
+    in property <length> content-inset: 0px;
+    in property <length> content-right-inset: 18px;
+    in property <[ResultSection]> sections;
+    in property <bool> signed-in;
+    in property <bool> busy;
+    callback play(string,string);
+    callback queue(string,bool);
+    callback share(string);
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.width;
+    content-height: stack.preferred-height;
+    stack := VerticalLayout {
+        x: root.content-inset; width: max(0px,root.width - root.content-inset - root.content-right-inset); height: self.preferred-height; spacing: 0px;
+        for section[idx] in root.sections: section-view := Rectangle {
+            private property <bool> artists: section.items.length > 0 && section.items[0].kind == "艺人";
+            private property <length> size: self.artists ? 104px : 172px;
+            private property <int> columns: max(1, floor((stack.width + 20px) / 230px));
+            private property <length> top-width: (stack.width - (self.columns - 1) * 20px) / self.columns;
+            height: 42px + (section.top ? ceil(section.items.length / self.columns) * 90px
+                : section.shelf ? self.size + 80px : ceil(section.items.length / max(1, floor(stack.width / 310px))) * 58px) + 22px + (idx + 1 == root.sections.length ? 74px : 0px);
+            clip: true;
+            section-heading := Heading { x: 0px; y: 0px; height: 28px; width: parent.width; text: section.name; font-size: 18px; }
+            if section.top: Rectangle {
+                y: 40px; width: parent.width; height: parent.height - 40px;
+                for hit[i] in section.items: top-tile := Rectangle {
+                    x: mod(i, section-view.columns) * (section-view.top-width + 20px);
+                    y: floor(i / section-view.columns) * 90px;
+                    width: section-view.top-width; height: 70px; border-radius: 9px; background: Ink.light-theme ? #e8e8e8 : Ink.raised;
+                    top-menu := CatalogMenu {
+                        hit: hit; busy: root.busy;
+                        open => { root.play(hit.kind, hit.id); } queue(next) => { if hit.kind == "歌曲" { root.queue(hit.id, next); } else { CloudLibrary.play-collection(hit.kind, hit.id, next ? "next" : "last"); } } share => { root.share(hit.share-url); }
+                        top-hit := Pressable {
+                            context(pos) => { top-menu.at(pos); }
+                            accessible-label: (hit.kind == "歌曲" ? "播放：" : hit.kind == "电台" ? "播放电台：" : "查看：") + hit.title;
+                            enabled: hit.kind != "歌曲" || !root.busy; border-radius: 9px;
+                            background: self.held ? Ink.line : transparent;
+                            animate background { duration: Ink.feedback; }
+                            activate => { root.play(hit.kind, hit.id); }
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 26px; spacing: 12px; cross-axis-alignment: center;
+                                Art { hit: hit; width: 42px; }
+                                VerticalLayout { alignment: center; horizontal-stretch: 1; spacing: 2px;
+                                    Caption { text: hit.title; color: Ink.text; font-size: 14px; }
+                                    Caption { text: hit.kind + (hit.detail == "" ? "" : " · " + hit.detail); font-size: 12px; }
+                                }
+                            }
+                        }
+                        MoreButton { opacity: top-hit.hovered || self.hovered || self.focused ? 1 : 0; animate opacity { duration: Ink.feedback; } x: parent.width - 28px; y: 22px; label: "更多操作：" + hit.title; context(pos) => { top-menu.at(pos); } activate => { top-menu.show({ x: self.x, y: self.y + self.height }); } }
+                    }
+                }
+            }
+            if !section.top && section.shelf: shelf := ScrollView {
+                y: 40px; height: section-view.size + 62px; width: parent.width;
+                horizontal-scrollbar-policy: always-off; vertical-scrollbar-policy: always-off; page-buttons: true; page-label: section.name; page-button-y: (section-view.size - 44px) / 2;
+                content-width: section.items.length * (section-view.size + 20px) - 20px;
+                content-height: self.visible-height;
+                for hit[i] in section.items: Rectangle {
+                    x: i * (section-view.size + 20px); width: section-view.size; height: shelf.visible-height;
+                    shelf-menu := CatalogMenu {
+                        hit: hit; busy: root.busy;
+                        open => { root.play(hit.kind, hit.id); } queue(next) => { if hit.kind == "歌曲" { root.queue(hit.id, next); } else { CloudLibrary.play-collection(hit.kind, hit.id, next ? "next" : "last"); } } share => { root.share(hit.share-url); }
+                        shelf-hit := Pressable {
+                            context(pos) => { shelf-menu.at(pos); }
+                            accessible-label: (hit.kind == "电台" ? "播放" : "查看") + hit.kind + "：" + hit.title;
+                            border-radius: 6px;
+                            activate => { root.play(hit.kind, hit.id); }
+                            Art { x: 0px; y: 0px; hit: hit; width: section-view.size; }
+                            Rectangle {
+                                width: section-view.size; height: section-view.size;
+                                border-radius: section-view.artists ? section-view.size / 2 : 6px;
+                                background: #000000; opacity: shelf-hit.held ? 0.16 : 0;
+                                animate opacity { duration: Ink.feedback; }
+                            }
+                            Caption {
+                                y: section-view.size + 7px; height: 20px;
+                                width: section-view.size - (section-view.artists ? 0px : 24px);
+                                horizontal-alignment: section-view.artists ? center : left;
+                                text: hit.title; color: Ink.text; font-size: 13px;
+                            }
+                            if !section-view.artists: Caption { y: section-view.size + 27px; height: 18px; width: section-view.size; text: hit.detail; font-size: 12px; }
+                        }
+                        MoreButton {
+                            opacity: shelf-hit.hovered || self.hovered || self.focused ? 1 : 0;
+                            animate opacity { duration: Ink.feedback; }
+                            x: section-view.size - 28px; y: section-view.artists ? section-view.size - 24px : section-view.size + 4px;
+                            label: "更多操作：" + hit.title;
+                            context(pos) => { shelf-menu.at(pos); } activate => { shelf-menu.show({ x: self.x, y: self.y + self.height }); }
+                        }
+                    }
+                }
+            }
+            if !section.top && !section.shelf: Rectangle {
+                y: 40px; width: parent.width; height: parent.height - self.y;
+                private property <int> columns: max(1, floor(stack.width / 310px));
+                private property <int> lines: ceil(section.items.length / self.columns);
+                for hit[i] in section.items: song-tile := Rectangle {
+                    x: floor(i / parent.lines) * (parent.width / parent.columns);
+                    y: mod(i, parent.lines) * 58px;
+                    width: parent.width / parent.columns - 20px; height: 58px;
+                    song-menu := CatalogMenu {
+                        hit: hit; busy: root.busy;
+                        open => { root.play(hit.kind, hit.id); } queue(next) => { if hit.kind == "歌曲" { root.queue(hit.id, next); } else { CloudLibrary.play-collection(hit.kind, hit.id, next ? "next" : "last"); } } share => { root.share(hit.share-url); }
+                        song-hit := Pressable {
+                            context(pos) => { song-menu.at(pos); }
+                            accessible-label: (hit.kind == "歌曲" ? "播放：" : "查看：") + hit.title;
+                            enabled: hit.kind != "歌曲" || !root.busy;
+                            background: self.held ? Ink.line : transparent;
+                            animate background { duration: Ink.feedback; }
+                            activate => { root.play(hit.kind, hit.id); }
+                            HorizontalLayout {
+                                padding-right: 32px; spacing: 10px; cross-axis-alignment: center;
+                                Art { hit: hit; width: 40px; }
+                                VerticalLayout { horizontal-stretch: 1; alignment: center; spacing: 2px;
+                                    Caption { text: hit.title; color: Ink.text; font-size: 13px; }
+                                    Caption { text: hit.detail; font-size: 12px; }
+                                }
+                            }
+                        }
+                        MoreButton { x: parent.width - self.width; y: 16px; label: "更多操作：" + hit.title; context(pos) => { song-menu.at(pos); } activate => { song-menu.show({ x: self.x, y: self.y + self.height }); } }
+                    }
+                    Rectangle { width: parent.width; height: 1px; background: Ink.line; }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,158 @@
+import { ScrollView } from "scrolling.slint";
+
+import { Action, Caption, ControlFeedback, Ink, NavItem, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { PlaylistRow } from "cloud-library.slint";
+
+export component WindowControls inherits TouchArea {
+    callback close-window();
+    callback minimize-window();
+    callback maximize-window();
+    x: 16px; y: 16px; height: 20px; width: 68px;
+    HorizontalLayout { spacing: 3px;
+        for control in [
+            {name: "关闭窗口", color: #ff6058, glyph: Glyph.close},
+            {name: "最小化窗口", color: #ffbd2e, glyph: Glyph.minus},
+            {name: "切换最大化", color: #28c840, glyph: Glyph.expand}
+        ]: window-control := Pressable {
+            width: 20px; height: 20px;
+            accessible-label: control.name;
+            border-radius: 10px;
+            Rectangle {
+                x: 3px; y: 3px; width: 14px; height: 14px;
+                border-radius: 7px;
+                background: @linear-gradient(180deg, control.color.darker(0.09), control.color 52%, control.color.brighter(0.16));
+                border-width: 0.5px; border-color: Ink.light-theme ? #00000035 : #ffffff52;
+                Rectangle { border-radius: 7px; background: window-control.held ? #00000030 : transparent;
+                    animate background { duration: Ink.feedback; }
+                }
+                Icon { x: 2px; y: 2px; width: 10px; glyph: control.glyph; ink: #00000099;
+                    opacity: root.has-hover || window-control.focused || window-control.held ? 1 : 0;
+                    animate opacity { duration: Ink.feedback; }
+                }
+            }
+            activate => {
+                if control.glyph == Glyph.close { root.close-window(); }
+                else if control.glyph == Glyph.minus { root.minimize-window(); }
+                else { root.maximize-window(); }
+            }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <string> page;
+    in property <bool> compact;
+    in property <bool> signed-in;
+    in property <string> account-name;
+    in property <string> account-initials;
+    in property <bool> restoring;
+    in property <bool> connecting;
+    in property <bool> import-active;
+    in property <string> import-status;
+    in property <float> import-progress;
+    in property <[PlaylistRow]> cloud-playlists;
+    in property <string> selected-playlist;
+    callback navigate(string);
+    callback account();
+    callback retry-import();
+    callback open-playlist(string);
+    callback close-window();
+    callback minimize-window();
+    callback maximize-window();
+    private property <bool> playlists-expanded: true;
+    background: transparent;
+
+    WindowMoveArea {
+        x: 0px; y: 0px; width: root.width; height: 52px;
+        WindowControls {
+            close-window => {root.close-window();}
+            minimize-window => {root.minimize-window();}
+            maximize-window => {root.maximize-window();}
+        }
+    }
+    navigation := ScrollView {
+        private property <bool> overflow: self.content-height > self.height;
+        x: 0px; y: 52px; width: root.width;
+        height: root.height - self.y - (root.import-active || root.import-status != "" ? 96px : 58px);
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: self.overflow ? always-on : always-off;
+        subdued-scrollbars: true;
+        content-width: self.width; content-height: links.preferred-height;
+        links := VerticalLayout {
+            x: 0px; y: 0px; width: navigation.width; height: self.preferred-height;
+            padding-left: 0px; padding-right: 0px; spacing: 0px;
+            for link in [
+                {id: "apple", text: "搜索", glyph: Glyph.search},
+                {id: "home", text: "主页", glyph: Glyph.home},
+                {id: "discover", text: "新发现", glyph: Glyph.discover},
+                {id: "radio", text: "广播", glyph: Glyph.radio}
+            ]: NavItem { scrollable: navigation.overflow; height: 32px; glyph: link.glyph; label: link.text; selected: root.page == link.id; activate => {root.navigate(link.id);} }
+            Rectangle { height: 32px; Caption { x: 16px; y: 8px; height: 24px; text: "资料库"; font-family: "Noto Sans CJK SC"; font-size: 11px; font-weight: 700; } }
+            for link in [
+                {id: "recent-added", text: "最近添加", glyph: Glyph.history},
+                {id: "local-artists", text: "艺人", glyph: Glyph.artist},
+                {id: "local-albums", text: "专辑", glyph: Glyph.album},
+                {id: "library", text: "歌曲", glyph: Glyph.song}
+            ]: NavItem { scrollable: navigation.overflow; height: 32px; glyph: link.glyph; label: link.text; selected: root.page == link.id; activate => {root.navigate(link.id);} }
+            playlist-toggle := Pressable {
+                height: 32px; accessible-label: root.playlists-expanded ? "折叠播放列表" : "展开播放列表";
+                activate => {root.playlists-expanded = !root.playlists-expanded;}
+                Rectangle {
+                    x: 10px; width: parent.width - 20px; height: parent.height; border-radius: 8px;
+                    ControlFeedback { corner-radius: 8px; hovered: playlist-toggle.hovered; held: playlist-toggle.held; }
+                }
+                Caption { x: 16px; y: 8px; height: 22px; text: "播放列表"; font-family: "Noto Sans CJK SC"; font-size: 11px; font-weight: 700; }
+                Icon { x: parent.width - 20px; y: 11px; width: 12px; glyph: root.playlists-expanded ? Glyph.chevron-down : Glyph.chevron-right; ink: Ink.muted; }
+            }
+            if root.playlists-expanded: VerticalLayout {
+                spacing: 0px;
+                NavItem { scrollable: navigation.overflow; height: 32px; glyph: Glyph.collection; label: "所有播放列表"; selected: root.page == "saved"; activate => {root.navigate("saved");} }
+                for row in root.cloud-playlists: NavItem { scrollable: navigation.overflow;
+                    selected: root.page == "lists" && row.id == root.selected-playlist;
+                    artwork-key: "playlist:" + row.id;
+                    height: 32px; glyph: Glyph.lists; label: row.name; cover: row.cover;
+                    activate => {root.open-playlist(row.id);}
+                }
+            }
+            Rectangle { height: 16px; }
+        }
+    }
+    if root.import-active || root.import-status != "": Rectangle {
+        x: 10px; y: root.height - 96px; width: root.width - 20px; height: 38px;
+        HorizontalLayout {
+            spacing: 4px; cross-axis-alignment: center;
+            Caption { text: root.import-status; font-size: 10px; horizontal-stretch: 1; }
+            if root.signed-in && !root.import-active: Action {height: 24px; icon-only: true; quiet: true; glyph: Glyph.refresh; label: "重试资料库同步"; activate => {root.retry-import();}}
+        }
+        if root.import-active: Rectangle {
+            y: parent.height - 2px; height: 2px; background: Ink.line;
+            Rectangle { height: parent.height; width: parent.width * clamp(root.import-progress,0,1); background: Ink.accent; }
+        }
+        Tooltip { text: @markdown("\{root.import-status}"); }
+    }
+    Rectangle { y: root.height - 58px; height: 0.5px; background: Ink.line.with-alpha(0.06); }
+    account-button := Pressable {
+        x: 16px; y: root.height - 48px; width: root.width - 32px; height: 32px;
+        accessible-label: root.signed-in ? (root.account-name == "" ? "账户" : root.account-name)
+            : root.restoring ? "正在恢复会话…" : root.connecting ? "取消登录" : "登录 Apple Music";
+        enabled: !root.restoring; border-radius: 8px;
+        ControlFeedback { corner-radius: 8px; hovered: account-button.hovered; held: account-button.held; enabled: account-button.enabled; }
+        opacity: self.enabled ? 1 : 0.45;
+        animate background { duration: Ink.feedback; }
+        activate => {root.account();}
+        Rectangle {
+            x: 2px; y: 2px; width: 28px; height: 28px; border-radius: 14px;
+            background: @linear-gradient(165deg,#bccde1,#7587b7);
+            if root.signed-in && root.account-initials != "": Text {
+                text: root.account-initials; color: #ffffff; font-size: 13px; font-weight: 700;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            if !root.signed-in || root.account-initials == "": Icon {x: 6px; y: 6px; width: 16px; glyph: Glyph.account; ink: #ffffff;}
+        }
+        Caption {x: 36px; y: 0px; width: parent.width - 38px; height: 32px;
+            text: account-button.accessible-label;
+            color: Ink.text; font-family: "Noto Sans CJK SC"; font-size: 13px; font-weight: 600;
+        }
+    }
+}

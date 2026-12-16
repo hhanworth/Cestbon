@@ -1,0 +1,129 @@
+import { LyricsPane } from "lyrics.slint";
+import { Caption, GlassPanel, Ink, Pressable } from "components.slint";
+import { MusicRow } from "shell-collection.slint";
+import { PlaybackModes } from "shell-player.slint";
+import { QueuePane } from "queue-pane.slint";
+import { MotionPresence } from "motion-components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+
+export component SidePanel inherits Rectangle {
+    in property <bool> show-panel: true;
+    out property <bool> panel-mounted: presence.mounted;
+    in property <bool> sliding;
+    in property <bool> over-artwork;
+    in property <string> panel-mode: "lyrics";
+    in property <[MusicRow]> queue-rows;
+    in property <string> entry-id;
+    in property <image> artwork;
+    in property <bool> playing;
+    in property <bool> can-clear-upcoming;
+    in property <[string]> lyric-rows;
+    in property <int> lyric-line: -1;
+    in property <string> lyric-status;
+    in property <[string]> translations;
+    in property <bool> can-select;
+    in property <bool> has-override;
+    in property <bool> can-lyric-seek;
+    in property <bool> reduced-motion;
+    in property <bool> immersive;
+    in property <length> lyric-center;
+    in property <bool> compact: true;
+    in property <bool> surface: true;
+    in property <bool> show-header: true;
+    callback close-panel();
+    callback play-entry(string);
+    callback remove-entry(string);
+    callback move-up(string);
+    callback move-down(string);
+    callback clear-upcoming();
+    callback choose-lyrics();
+    callback clear-lyrics();
+    callback lyric-seek(int);
+    preferred-width: Ink.panel-width;
+    private property <color> text-ink: root.immersive ? #fffdf8 : Ink.text;
+    private property <string> displayed-mode: "lyrics";
+    private property <bool> header-visible: root.displayed-mode == "queue";
+    init => { if root.panel-mode != "" { root.displayed-mode = root.panel-mode; } }
+    changed panel-mode => { if root.panel-mode != "" { root.displayed-mode = root.panel-mode; } }
+    presence := MotionPresence {
+        show: root.show-panel; reduced-motion: root.reduced-motion;
+    }
+    visible: root.sliding || presence.mounted;
+    FocusScope {
+        capture-key-pressed(event) => { return root.show-panel ? reject : accept; }
+        Rectangle {
+            opacity: root.surface ? 1 : presence.progress;
+            if root.surface: GlassPanel {
+                material: 0; corner-radius: 0px; drop-shadow-blur: 0px; border-width: 0px;
+                private property <color> edge: root.header-visible ? Ink.sidebar : Ink.light-theme ? #ecddff : #292246;
+                background: Ink.reduced-transparency ? Ink.sidebar
+                    : root.over-artwork ? @linear-gradient(100deg, Ink.sidebar.with-alpha(0.43), self.edge.with-alpha(0.58))
+                    : @linear-gradient(100deg, Ink.sidebar.with-alpha(0.58), self.edge.with-alpha(0.78));
+                Rectangle { x: 0px; width: 0.5px; background: Ink.line; }
+            }
+
+            header := HorizontalLayout {
+                x: 10px; y: 8px; width: max(0px, root.width - 20px);
+                height: !root.header-visible ? 0px : root.immersive ? 36px : 30px;
+                spacing: root.immersive ? 12px : 8px; cross-axis-alignment: center;
+                visible: root.header-visible;
+                for mix in [false, true]: mode := Pressable {
+                    horizontal-stretch: 1; height: header.height; border-radius: self.height / 2;
+                    private property <bool> on: mix ? PlaybackModes.auto-mix : PlaybackModes.autoplay;
+                    private property <bool> light: !root.immersive && Ink.light-theme;
+                    private property <color> foreground: self.on ? (self.light ? #ffffff : #151517) : root.text-ink;
+                    accessible-label: mix ? "自动过渡" : "自动播放";
+                    accessible-checked: self.on;
+                    background: self.on ? root.text-ink.with-alpha(self.held ? 0.64 : root.immersive ? 0.76 : 0.84)
+                        : root.text-ink.with-alpha(self.held ? 0.18 : self.hovered ? 0.11 : 0.065);
+                    animate background {duration: Ink.feedback;}
+                    HorizontalLayout {
+                        alignment: center; spacing: 4px; cross-axis-alignment: center;
+                        Icon { glyph: mix ? Glyph.auto-mix : Glyph.autoplay; width: 21px; ink: mode.foreground; }
+                        if root.immersive && root.width >= 320px: Caption {
+                            text: mix ? "自动过渡" : "自动连播"; color: mode.foreground; font-weight: 600; font-size: 13px;
+                        }
+                    }
+                    Tooltip { text: mix ? @markdown("自动过渡：根据节拍衔接歌曲") : @markdown("自动连播：队列结束后继续播放类似歌曲"); }
+                    activate => {if mix {PlaybackModes.toggle-auto-mix();} else {PlaybackModes.toggle-autoplay();}}
+                }
+            }
+            content := Rectangle {
+                y: root.header-visible ? header.y + header.height + (root.immersive ? 5px : 2px) : 0px;
+                height: max(0px, root.height - self.y - (root.header-visible ? 0px : 8px));
+                if root.displayed-mode == "lyrics": Rectangle {
+                    lyrics-reveal := MotionPresence { show: true; reduced-motion: root.reduced-motion; }
+                    LyricsPane {
+                        opacity: lyrics-reveal.progress;
+                        rows: root.lyric-rows; line: root.lyric-line; status: root.lyric-status;
+                        entry-id: root.entry-id;
+                        playing: root.playing; center-y: root.lyric-center;
+                        translations: root.translations;
+                        can-select: root.can-select; has-override: root.has-override; can-seek: root.can-lyric-seek;
+                        compact: root.compact; immersive: root.immersive; reduced-motion: root.reduced-motion;
+                        choose-lyrics => { root.choose-lyrics(); }
+                        clear-lyrics => { root.clear-lyrics(); }
+                        lyric-seek(i) => { if root.displayed-mode == "lyrics" && root.show-panel { root.lyric-seek(i); } }
+                    }
+                }
+                if root.displayed-mode == "queue": Rectangle {
+                    queue-reveal := MotionPresence { show: true; reduced-motion: root.reduced-motion; }
+                    QueuePane {
+                        opacity: queue-reveal.progress;
+                        reduced-motion: root.reduced-motion;
+                        rows: root.queue-rows; entry-id: root.entry-id; artwork: root.artwork;
+                        can-clear-upcoming: root.can-clear-upcoming;
+                        immersive: root.immersive;
+                        sidebar: root.show-header; close-panel => {root.close-panel();}
+                        play-entry(id) => { root.play-entry(id); }
+                        remove-entry(id) => { root.remove-entry(id); }
+                        move-up(id) => { root.move-up(id); }
+                        move-down(id) => { root.move-down(id); }
+                        clear-upcoming => { root.clear-upcoming(); }
+                    }
+                }
+            }
+        }
+        if !root.show-panel: TouchArea {}
+    }
+}

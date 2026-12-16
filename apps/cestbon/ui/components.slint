@@ -1,0 +1,388 @@
+import { Glyph, Icon } from "shell-icons.slint";
+import { ArtworkDemand } from "library-artwork.slint";
+
+// 内容底色与局部玻璃共用的明暗主题。
+export global Ink {
+    in-out property <bool> light-theme: true;
+    in-out property <bool> reduced-transparency;
+    in-out property <bool> native-glass;
+    in-out property <bool> reduced-motion;
+    out property <color> canvas: light-theme ? #ffffff : #1e1e20;
+    out property <color> sidebar: light-theme ? #eae9ed : #24212a;
+    out property <color> navigation-base: light-theme ? #ebebed : #252527;
+    out property <color> surface: light-theme ? #f1f1f2 : #ffffff09;
+    out property <color> raised: light-theme ? #f0f0f1 : #ffffff13;
+    out property <color> line: light-theme ? #00000012 : #ffffff18;
+    out property <color> text: light-theme ? #101012 : #f5f5f7;
+    out property <color> muted: light-theme ? #77777a : #a3a0a5;
+    out property <color> accent: light-theme ? #fa284b : #ff4466;
+    out property <color> selected: light-theme ? #d0d0d3 : #3e3b45;
+    out property <color> focus: light-theme ? #8d9eff : #367bad;
+    out property <color> navigation: light-theme ? #007aff : #009aff;
+    out property <color> selection: light-theme ? #005bd5 : #095abd;
+    out property <color> glass-edge: light-theme ? #ffffffec : #ffffff32;
+    out property <duration> release: reduced-motion ? 0ms : 180ms;
+    out property <duration> feedback: reduced-motion ? 0ms : 100ms;
+    out property <duration> transit: reduced-motion ? 0ms : 220ms;
+    out property <duration> popover: reduced-motion ? 0ms : 160ms;
+    out property <length> sidebar-width: 208px;
+    out property <length> panel-width: 258px;
+    // 以两侧栏之间的宽度决定列数。专辑网格和横架使用相同的换列断点。
+    public pure function album-columns(available: length) -> int {
+        return max(1, floor((available + 70px) / 210px));
+    }
+    out property <length> navigation-hit-height: 32px;
+    out property <length> action-hit-size: 36px;
+    out property <length> toolbar-height: 52px;
+    out property <length> toolbar-inset: 8px;
+}
+
+// 模糊与折射在此表面绘制时读取下方内容，子控件在材质之后绘制。
+export component GlassPanel inherits Rectangle {
+    in property <int> material: 1;
+    in property <bool> translucent;
+    in property <length> corner-radius: 18px;
+    in property <color> tint: transparent;
+    private property <bool> refractive: Ink.native-glass && !Ink.reduced-transparency;
+    border-radius: root.corner-radius;
+    backdrop-blur: Ink.reduced-transparency ? 0px : root.translucent && root.refractive ? 31px : root.material == 0 ? 26px : root.material == 2 ? 22px : 16px;
+    background: Ink.reduced-transparency ? (Ink.light-theme ? #f4f5f6 : #36363a)
+        : root.refractive ? (root.translucent && !Ink.light-theme ? #6575ff0b : transparent)
+        : (Ink.light-theme ? #ffffffbc : #3c3c40c0);
+    border-width: 0.5px;
+    border-color: root.refractive && root.translucent ? (Ink.light-theme ? #00000022 : #ffffff32)
+        : root.refractive ? (Ink.light-theme ? #ffffff50 : #ffffff10) : (Ink.light-theme ? #ffffff8c : #ffffff20);
+    drop-shadow-blur: root.material == 0 ? 24px : root.material == 2 ? 28px : 12px;
+    drop-shadow-offset-y: root.material == 0 ? 0px : root.material == 1 ? 2px : 4px;
+    drop-shadow-color: root.translucent ? (Ink.light-theme ? #00000009 : #00000024)
+        : Ink.light-theme ? (root.material == 1 ? #2020200d : #26304014) : #0000003a;
+    if root.tint != transparent && !Ink.reduced-transparency: Rectangle {
+        border-radius: root.corner-radius;
+        background: root.tint.with-alpha(0.035);
+    }
+    @children
+}
+
+export component Caption inherits Text {
+    color: Ink.muted;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Heading inherits Caption {
+    color: Ink.text;
+    font-size: 21px;
+    font-weight: 700;
+}
+
+export component Kicker inherits Caption {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.4px;
+}
+
+// 鼠标、键盘与无障碍共用一个操作入口。
+export component Pressable inherits Rectangle {
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover && root.enabled;
+    out property <bool> held: root.enabled && ((touch.pressed && touch.has-hover) || root.held-key != "");
+    private property <string> held-key;
+    private property <bool> pointer-focus;
+    out property <bool> focused: focus.has-focus && root.enabled && !root.pointer-focus;
+    out property <float> pointer-x: touch.has-hover ? clamp(touch.mouse-x / max(1px, root.width),0,1) : 0.5;
+    out property <float> pointer-y: touch.has-hover ? clamp(touch.mouse-y / max(1px, root.height),0,1) : 0.5;
+    callback activate();
+    callback context(Point);
+    changed enabled => { if !root.enabled { root.held-key = ""; } }
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.activate(); } }
+    border-width: 1px;
+    border-color: root.focused ? Ink.focus : transparent;
+    @children
+    focus := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        focus-changed-event => {
+            if !self.has-focus { root.pointer-focus = false; root.held-key = ""; }
+        }
+        key-pressed(event) => {
+            root.pointer-focus = false;
+            if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                root.context({x: root.absolute-position.x + 10px, y: root.absolute-position.y + root.height / 2});
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat {
+                    root.held-key = event.text;
+                    if event.text == Key.Return { root.activate(); }
+                }
+                return accept;
+            }
+            if event.text == Key.Escape && root.held-key != "" {
+                root.held-key = "";
+                return accept;
+            }
+            return reject;
+        }
+        key-released(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                let activate = event.text == Key.Space && root.held-key == event.text && root.enabled;
+                root.held-key = "";
+                if activate { root.activate(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.context({x: root.absolute-position.x + self.mouse-x, y: root.absolute-position.y + self.mouse-y});
+            }
+        }
+        enabled: root.enabled;
+        mouse-cursor: default;
+        clicked => { focus.focus(); root.pointer-focus = true; root.activate(); }
+    }
+}
+
+// 局部交互亮面位于背景材质与独立绘制的符号之间。
+export component ControlFeedback inherits Rectangle {
+    in property <bool> hovered;
+    in property <bool> held;
+    in property <bool> enabled: true;
+    in property <color> ink: Ink.text;
+    in property <length> corner-radius: self.height / 2;
+    in property <bool> liquid;
+    in property <color> hover-ink: root.ink.with-alpha(0.045);
+    in property <float> pointer-x: 0.5;
+    in property <float> pointer-y: 0.5;
+    private property <float> hover-level: root.enabled && root.hovered ? 1 : 0;
+    private property <float> press-level: root.enabled && root.held ? 1 : 0;
+    animate hover-level { duration: Ink.feedback; easing: ease-out; }
+    animate press-level { duration: root.held ? Ink.feedback : Ink.release; easing: ease-out; }
+    border-radius: root.corner-radius;
+    background: root.ink.with-alpha((root.liquid ? 0.035 : 0.10) * root.press-level);
+    Rectangle { border-radius: root.corner-radius; background: root.hover-ink; opacity: root.hover-level; }
+    lens := Rectangle {
+        private property <float> deformation: root.liquid && !Ink.reduced-motion ? root.press-level : 0;
+        x: -1px * self.deformation + (root.pointer-x - 0.5) * 3px * self.deformation;
+        y: -0.5px * self.deformation + (root.pointer-y - 0.5) * 2px * self.deformation;
+        width: root.width + 2px * self.deformation;
+        height: root.height + 1px * self.deformation;
+        border-radius: root.corner-radius + 1px * self.deformation;
+        backdrop-blur: root.liquid && Ink.native-glass && !Ink.reduced-transparency && root.press-level > 0.01 ? 16px : 0px;
+        opacity: root.liquid ? root.press-level : 0;
+        background: Ink.reduced-transparency ? root.ink.with-alpha(0.12)
+            : @linear-gradient(145deg, #ffffff70, #ffffff18 48%, #ffffff48);
+        border-width: Ink.reduced-transparency ? 0px : 0.65px;
+        border-color: #ffffff90;
+        drop-shadow-blur: root.liquid ? 4px : 0px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000014;
+    }
+}
+
+export component Action inherits Pressable {
+    in property <string> label;
+    in property <Glyph> glyph: Glyph.none;
+    in property <bool> icon-only;
+    in property <bool> primary;
+    in property <bool> quiet;
+    in property <bool> tinted;
+    in property <bool> monochrome;
+    in property <length> icon-size: 16px;
+    private property <color> foreground: !root.enabled ? #84818b
+        : root.primary ? (root.monochrome ? Ink.canvas : #ffffff) : root.tinted ? Ink.accent : Ink.text;
+    accessible-label: root.label;
+    horizontal-stretch: 0;
+    min-width: root.icon-only ? root.height : contents.min-width;
+    preferred-width: self.min-width;
+    height: Ink.action-hit-size;
+    border-radius: root.height / 2;
+    background: !root.enabled ? (root.quiet ? transparent : Ink.surface)
+        : root.primary ? (root.monochrome ? Ink.text : Ink.accent) : root.quiet ? transparent : Ink.raised;
+    border-color: root.focused ? Ink.focus : root.quiet || root.primary || root.tinted ? transparent : Ink.line;
+
+    Tooltip { text: @markdown("\{root.label}"); }
+    ControlFeedback {
+        x: 1px; y: 1px; width: max(0px, root.width - 2px); height: max(0px, root.height - 2px);
+        corner-radius: max(0px, root.border-radius - 1px);
+        hovered: root.hovered; held: root.held; enabled: root.enabled;
+        liquid: !root.primary && !root.quiet; pointer-x: root.pointer-x; pointer-y: root.pointer-y;
+    }
+    contents := HorizontalLayout {
+        cross-axis-alignment: center;
+        alignment: center;
+        spacing: root.icon-only ? 0px : 6px;
+        padding-left: root.icon-only ? 0px : 11px;
+        padding-right: self.padding-left;
+        if root.glyph != Glyph.none: Icon { glyph: root.glyph; ink: root.foreground; width: root.icon-size; }
+        if !root.icon-only: Caption {
+            text: root.label;
+            color: root.foreground;
+            font-size: 13px;
+            font-weight: 600;
+            overflow: clip;
+            accessible-role: none;
+        }
+    }
+}
+
+export component NavItem inherits Pressable {
+    in property <string> label;
+    in property <string> artwork-key;
+    in property <bool> scrollable;
+    ArtworkDemand { artwork-key: root.artwork-key; }
+    in property <Glyph> glyph;
+    in property <bool> selected;
+    in property <image> cover;
+    height: Ink.navigation-hit-height;
+    opacity: root.enabled ? 1 : 0.45;
+    border-radius: 8px;
+    accessible-label: root.label;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    // 选中底色避开滚动条；整行保留键盘与指针命中范围。
+    Rectangle {
+        x: 10px; width: parent.width - (root.scrollable ? 37px : 20px); height: parent.height; border-radius: 8px;
+        background: root.selected ? (Ink.light-theme ? #0000001c : #ffffff1e) : transparent;
+        animate background {duration: Ink.feedback; easing: ease-out;}
+        ControlFeedback {
+            corner-radius: 8px; hovered: root.hovered; held: root.held; enabled: root.enabled;
+        }
+    }
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        padding-left: 27px;
+        padding-right: 26px;
+        spacing: 6px;
+        Rectangle { width: 22px; height: 22px; border-radius: 3px; clip: true;
+            if root.cover.width > 0: Image { source: root.cover; width: parent.width; height: parent.height; image-fit: ImageFit.cover; }
+            if root.cover.width == 0: Icon { glyph: root.glyph; ink: Ink.navigation; width: root.glyph == Glyph.radio || root.glyph == Glyph.video ? 22px : 20px; }
+        }
+        Caption {
+            text: root.label;
+            color: Ink.text;
+            font-size: 13px;
+            font-family: "Noto Sans CJK SC";
+            font-weight: 600;
+            horizontal-stretch: 1;
+            accessible-role: none;
+        }
+    }
+}
+
+export component CoverView inherits Rectangle {
+    in property <image> cover;
+    width: 54px;
+    height: self.width;
+    border-radius: 6px;
+    clip: true;
+    accessible-role: image;
+    accessible-label: root.cover.width > 0 ? "当前曲目封面" : "暂无封面";
+    Image {
+        width: root.width;
+        height: root.height;
+        source: root.cover.width > 0 ? root.cover : @image-url("shell-assets/sleeve.svg");
+        image-fit: ImageFit.cover;
+    }
+}
+
+export component SectionLine inherits HorizontalLayout {
+    cross-axis-alignment: center;
+    in property <string> label;
+    in property <string> detail;
+    height: 24px;
+    spacing: 12px;
+    Caption { text: root.label; color: Ink.text; font-size: 15px; font-weight: 650; }
+    Rectangle { height: 1px; horizontal-stretch: 1; background: Ink.line; }
+    if root.detail != "": Caption {
+        text: root.detail;
+        font-size: 12px;
+        Tooltip { text: @markdown("\{root.detail}"); }
+    }
+}
+
+export component EmptyState inherits Rectangle {
+    in property <Glyph> glyph;
+    in property <string> title;
+    in property <string> hint;
+    clip: true;
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        alignment: center;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: root.height >= 110px ? 7px : 3px;
+        if root.height >= 110px: HorizontalLayout {
+            cross-axis-alignment: center;
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 12px;
+                background: Ink.raised;
+                Icon { glyph: root.glyph; ink: Ink.muted; width: 19px; x: 8.5px; y: 8.5px; }
+            }
+        }
+        Heading { text: root.title; font-size: 17px; horizontal-alignment: center; }
+        Caption { text: root.hint; horizontal-alignment: center; }
+    }
+}
+
+// 工具栏的搜索胶囊，共享真实输入、键盘焦点和提交行为。
+export component SearchField inherits GlassPanel {
+    in property <float> glass-darkness: Ink.light-theme ? 0 : 1;
+    private property <color> foreground: #252525.mix(#f7f7f7,1 - root.glass-darkness);
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <string> label: root.placeholder;
+    callback edited(string);
+    callback accepted(string);
+    forward-focus: input;
+    height: 36px;
+    min-width: 100px;
+    corner-radius: 18px;
+    background: Ink.light-theme ? #fcfcfc70 : #ffffff1b;
+    border-color: Ink.line;
+    drop-shadow-blur: 2px; drop-shadow-offset-y: 0px;
+    Rectangle {
+        x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: 21px; border-width: 3px; border-color: Ink.focus;
+        opacity: input.has-focus ? 1 : 0;
+        animate opacity { duration: Ink.feedback; easing: ease-out; }
+    }
+    Icon {x: 11px; y: 11px; width: 14px; glyph: Glyph.search; ink: root.foreground.with-alpha(0.62);}
+    input := TextInput {
+        x: 32px; y: 0px; width: root.width - 44px; height: 36px;
+        text <=> root.text; single-line: true;
+        font-size: 13px; color: root.foreground; vertical-alignment: center;
+        accessible-label: root.label;
+        edited => {root.edited(self.text);}
+        accepted => {root.accepted(self.text);}
+    }
+    if root.text == "": Text {
+        x: 32px; y: 0px; width: root.width - 44px; height: 36px;
+        text: root.placeholder; color: root.foreground.with-alpha(0.62); font-size: 13px; font-weight: 550;
+        vertical-alignment: center; overflow: elide; accessible-role: none;
+    }
+}
+
+export component WaitingIndicator inherits Rectangle {
+    width: 20px; height: 20px;
+    private property <int> step;
+    Timer { interval: 85ms; running: !Ink.reduced-motion; triggered => { root.step = mod(root.step + 1, 12); } }
+    for i in 12: Rectangle {
+        x: 8.6px + 8.5px * sin(30deg * i); y: 8.6px - 8.5px * cos(30deg * i);
+        width: 2.8px; height: 2.8px; border-radius: 1.4px;
+        background: Ink.text.with-alpha(0.15 + mod(12 + i - root.step, 12) * 0.065);
+    }
+}

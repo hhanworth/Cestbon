@@ -1,0 +1,354 @@
+import { CloudLibrary, PlaylistRow } from "cloud-library.slint";
+import { Caption, GlassPanel, Ink, Pressable } from "components.slint";
+import { MotionViewport } from "motion-components.slint";
+import { ScrollView } from "scrolling.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { LineEdit } from "std-widgets.slint";
+
+// 沉浸页使用封面色背景，菜单随该页保持深色玻璃，不受资料库浅色主题影响。
+export global MusicMenuStyle {
+    in-out property <bool> immersive;
+    out property <bool> light: Ink.light-theme && !immersive;
+    out property <color> text: immersive ? #fff : Ink.text;
+}
+
+export component Rule inherits Rectangle {
+    height: 11px;
+    Rectangle { x: 10px; y: 5px; width: parent.width - 20px; height: 1px; background: MusicMenuStyle.text.with-alpha(0.14); }
+}
+
+export component Choice inherits Pressable {
+    in property <string> label;
+    in property <string> accessible-name: root.label;
+    in property <Glyph> glyph: Glyph.none;
+    in property <bool> branch;
+    in property <bool> checkable;
+    in property <bool> checked;
+    in property <bool> active;
+    private property <bool> highlighted: self.hovered || self.focused || self.active;
+    private property <color> ink: !self.enabled ? MusicMenuStyle.text.with-alpha(0.45) : self.highlighted ? #ffffff : MusicMenuStyle.text;
+    height: 24px; border-radius: 6px; border-width: 0px;
+    preferred-width: label-text.preferred-width + (root.glyph == Glyph.none ? 20px : 40px);
+    background: self.held ? #0054be : self.highlighted ? #0879f9 : transparent;
+    animate background { duration: Ink.reduced-motion || self.held ? 0ms : 55ms; }
+    accessible-label: root.accessible-name;
+    if root.glyph != Glyph.none: Icon { x: 9px; y: 5px; width: 14px; glyph: root.glyph; ink: root.ink; }
+    if root.checked: Path {
+        x: 7px; y: 7px; width: 11px; height: 10px; viewbox-width: 11; viewbox-height: 10;
+        commands: "M1 5L4 8L10 1"; stroke: root.ink; stroke-width: 1.6px; stroke-line-cap: round;
+    }
+    label-text := Caption { x: root.checkable ? 24px : root.glyph == Glyph.none ? 10px : 31px; width: parent.width - self.x - (root.branch ? 26px : 9px);
+        text: root.label; color: root.ink; font-size: 13px; font-weight: 500; }
+    if root.branch: Icon { x: parent.width - 20px; y: 6px; width: 12px; glyph: Glyph.chevron-right; ink: root.ink; }
+}
+
+export component MenuSurface inherits GlassPanel {
+    corner-radius: 11px; material: 2;
+    // 直接取样菜单后方的内容；播放条的透明透镜会使封面文字穿透菜单。
+    backdrop-blur: Ink.reduced-transparency ? 0px : 12px;
+    background: Ink.reduced-transparency ? (MusicMenuStyle.light ? #f4f4f6 : #37373a)
+        : MusicMenuStyle.immersive ? #212c49a6 : MusicMenuStyle.light ? #f8f8fa9c : #30303482;
+    border-color: MusicMenuStyle.light ? #00000028 : #ffffff3d;
+    drop-shadow-color: #00000034; drop-shadow-blur: 16px; drop-shadow-offset-y: 5px;
+    Rectangle { x: 0.5px; y: 0.5px; width: parent.width - 1px; height: parent.height - 1px;
+        border-radius: 10.5px; border-width: 0.5px; border-color: MusicMenuStyle.light ? #ffffff95 : #ffffff17;
+        background: @linear-gradient(165deg, #ffffff0d, transparent 45%, #ffffff04); }
+    @children
+}
+
+// 两层菜单共用一个透明弹窗。子菜单沿触发项展开，靠近窗口边缘时向左或向上避让。
+component MusicPopup inherits FocusScope {
+    in property <Point> anchor;
+    in property <string> kind;
+    in property <string> source;
+    in property <bool> catalog;
+    in property <bool> library-add;
+    in property <bool> offer-lists;
+    in property <bool> playable;
+    in property <bool> can-queue;
+    in property <bool> can-shuffle;
+    in property <bool> can-share;
+    in property <string> share-url;
+    in property <bool> can-describe;
+    in property <bool> editable;
+    in property <bool> multi;
+    in property <bool> queue-row;
+    in property <bool> dock;
+    in property <bool> history;
+    in property <bool> upcoming;
+    in property <bool> first;
+    in property <bool> last;
+    in property <bool> has-artist;
+    in property <bool> has-album;
+    in property <string> open-label;
+    in property <string> copy-text;
+    callback choose(string, string);
+    private property <bool> expanded;
+    private property <bool> sharing;
+    private property <bool> share-branch: root.can-share && root.share-url != "";
+    private property <bool> entering: true;
+    private property <bool> expandable: root.offer-lists && CloudLibrary.available;
+    private property <[PlaylistRow]> lists: CloudLibrary.destinations(CloudLibrary.playlists, root.source);
+    private property <[PlaylistRow]> recent: CloudLibrary.destinations(CloudLibrary.recent, root.source);
+    private property <bool> grouped: (root.kind == "歌曲" || root.kind == "艺人") && root.recent.length > 0;
+    private property <length> branch-y;
+    private property <int> sub-index: -1;
+    private property <length> rows-top: 35px + (root.grouped ? 51px + 24px * root.recent.length : 0px);
+    private property <length> sub-height: root.lists.length == 0 ? 36px : 12px + root.rows-top + 24px * root.lists.length;
+    private property <bool> over-branch: add.hovered || sub-touch.has-hover;
+    Timer { interval: 1ms; running: root.entering; triggered => { root.entering = false; } }
+    Timer { interval: 180ms; running: add.hovered && !root.expanded && root.expandable;
+        triggered => { root.expand(); } }
+    Timer { interval: 180ms; running: share.hovered && !root.sharing && root.share-branch;
+        triggered => { root.expand-share(); } }
+    Timer { interval: 255ms; running: root.sharing && !share.hovered && !share-touch.has-hover && root.sub-index < 0;
+        triggered => { root.sharing = false; } }
+    Timer { interval: 255ms; running: root.expanded && !root.over-branch && root.sub-index < 0;
+        triggered => { root.expanded = false; } }
+    function expand() {
+        if !root.expandable { return; }
+        root.sharing = false; root.sub-index = -1;
+        root.branch-y = add.absolute-position.y - root.absolute-position.y - 6px;
+        root.expanded = true;
+    }
+    function expand-share() {
+        root.expanded = false; root.sub-index = -1;
+        root.branch-y = share.absolute-position.y - root.absolute-position.y - 6px;
+        root.sharing = true;
+    }
+    function copy-link() { link.select-all(); link.copy(); root.choose("", ""); }
+    function select-list(id: string) { if CloudLibrary.available { root.choose("playlist", id); } }
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape { root.choose("", ""); return accept; }
+        if root.sharing && event.text == Key.LeftArrow { root.sharing = false; root.sub-index = -1; share.focus(); return accept; }
+        if event.text == Key.RightArrow && root.share-branch && (share.focused || share.hovered || !root.expandable) { root.expand-share(); root.sub-index = 0; return accept; }
+        if root.sharing && (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            root.sub-index = clamp(root.sub-index + (event.text == Key.DownArrow ? 1 : -1), 0, 1); return accept;
+        }
+        if root.sharing && (event.text == Key.Return || event.text == Key.Space) {
+            if !event.repeat { if root.sub-index == 1 {root.choose("share", "");} else {root.copy-link();} } return accept;
+        }
+        if event.text == Key.LeftArrow && root.expanded { root.expanded = false; root.sub-index = -1; add.focus(); return accept; }
+        if event.text == Key.RightArrow && root.expandable { root.expand(); root.sub-index = 0; return accept; }
+        if root.expanded && (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            root.sub-index = clamp(root.sub-index + (event.text == Key.DownArrow ? 1 : -1), 0, root.lists.length);
+            if root.sub-index == 0 { sub-scroll.content-y = 0px; }
+            else {
+                let top = root.rows-top + (root.sub-index - 1) * 24px;
+                sub-scroll.content-y = clamp(sub-scroll.content-y, -top, sub-scroll.height - top - 24px);
+            }
+            return accept;
+        }
+        if root.expanded && root.sub-index >= 0 && (event.text == Key.Return || event.text == Key.Space) {
+            if !event.repeat { root.select-list(root.sub-index == 0 ? "" : root.lists[root.sub-index - 1].id); }
+            return accept;
+        }
+        if !root.dock && !root.expanded && event.text == Key.Return && (root.kind == "歌曲" || root.kind == "电台") && root.playable && self.has-focus {
+            if !event.repeat { root.choose("play", ""); }
+            return accept;
+        }
+        return reject;
+    }
+    key-pressed(event) => { return accept; }
+    TouchArea { pointer-event(event) => { if event.kind == PointerEventKind.down { root.choose("", ""); } } }
+    copy-field := LineEdit { visible: false; width: 0px; height: 0px; read-only: true; text: root.copy-text; }
+    main := MenuSurface {
+        width: root.kind == "专辑" || (root.kind == "艺人" && root.can-queue) ? 214px : root.kind == "电台" ? 144px : 176px; height: column.preferred-height + 12px;
+        x: clamp(root.anchor.x - (root.dock ? 14px : 0px), 4px, max(4px, root.width - self.width - 4px));
+        y: clamp(root.anchor.y - (root.dock ? self.height : 0px), 4px, max(4px, root.height - self.height - 4px));
+        opacity: root.entering && !Ink.reduced-motion ? 0 : 1;
+        animate opacity { duration: Ink.feedback; easing: ease-out; }
+        TouchArea {}
+        column := VerticalLayout {
+            x: 6px; y: 6px; width: parent.width - 12px; height: self.preferred-height;
+            if root.queue-row: Choice { label: "从队列移除"; activate => { root.choose("remove", ""); } }
+            if root.queue-row: Rule {}
+            if root.upcoming: Choice { label: "置顶歌曲"; enabled: !root.first; activate => { root.choose("top", ""); } }
+            if root.history: Choice { label: "下一首播放"; glyph: Glyph.next; activate => {root.choose("history-next", "");} }
+            if root.kind == "歌曲" && !root.dock: Choice { label: root.queue-row ? "插播" : "播放"; glyph: Glyph.play; enabled: root.playable; activate => { root.choose("play", ""); } }
+            if root.kind == "歌曲" && !root.dock && (root.library-add || root.offer-lists): Rule {}
+            if root.library-add: Choice { label: "添加到资料库"; enabled: CloudLibrary.available; activate => { root.choose("add", ""); } }
+            add := Choice {
+                visible: root.offer-lists; height: root.offer-lists ? 24px : 0px;
+                label: "添加到播放列表"; branch: true; active: root.expanded; enabled: root.expandable;
+                activate => { root.expand(); }
+            }
+            if root.editable: Choice { label: "添加歌曲…"; enabled: CloudLibrary.available; activate => { root.choose("songs", ""); } }
+            if root.library-add || root.offer-lists || root.editable: Rule {}
+            if root.kind != "歌曲" && root.playable: Choice { label: "播放"; glyph: Glyph.play; activate => { root.choose("play", ""); } }
+            if root.can-shuffle: Choice { label: "随机播放"; glyph: Glyph.shuffle; activate => { root.choose("shuffle", ""); } }
+            if root.can-queue: Choice { label: root.multi ? "所选歌曲下一首播放" : "下一首播放"; glyph: Glyph.next; activate => { root.choose("next", ""); } }
+            if root.can-queue: Choice { label: root.multi ? "所选歌曲最后播放" : "最后播放"; glyph: Glyph.queue; activate => { root.choose("last", ""); } }
+            if root.catalog && !root.multi && (root.kind == "歌曲" || root.kind == "艺人"): Choice { label: "创建电台"; glyph: Glyph.radio; activate => { root.choose("station", ""); } }
+            if root.queue-row && !root.first: Choice { label: "上移"; glyph: Glyph.up; activate => { root.choose("up", ""); } }
+            if root.queue-row && !root.last: Choice { label: "下移"; glyph: Glyph.down; activate => { root.choose("down", ""); } }
+            if root.open-label != "": Choice { label: root.open-label; activate => { root.choose("open", ""); } }
+            if (root.can-describe || root.catalog || root.has-artist || root.has-album) && (!root.dock || root.catalog): Rule {}
+            if root.can-describe: Choice { label: root.catalog || root.dock || root.upcoming || root.history ? "显示简介" : "显示歌曲详情"; activate => { root.choose("details", ""); } }
+            if root.catalog: Choice { label: "喜爱"; enabled: CloudLibrary.available; activate => { root.choose("favorite", ""); } }
+            if (root.catalog || root.can-describe) && (root.has-album || root.has-artist): Rule {}
+            if root.has-album: Choice { label: "前往专辑"; activate => { root.choose("album", ""); } }
+            if root.has-artist: Choice { label: "前往艺人"; activate => { root.choose("artist", ""); } }
+            if root.can-share: Rule {}
+            share := Choice {
+                visible: root.can-share; enabled: root.can-share; height: root.can-share ? 24px : 0px;
+                label: root.dock || root.upcoming || root.history ? "分享" : root.kind == "电台" ? "分享电台…" : root.kind == "艺人" ? "分享艺人…" : "分享链接…";
+                glyph: Glyph.share; branch: root.share-branch; active: root.sharing;
+                activate => { if root.share-branch && (root.kind == "艺人" || root.kind == "电台" || root.dock || root.upcoming || root.history) {root.expand-share();} else {root.choose("share", "");} }
+            }
+            if root.copy-text != "": Rule {}
+            if root.copy-text != "": Choice { label: "拷贝"; activate => { copy-field.select-all(); copy-field.copy(); root.choose("", ""); } }
+            if root.dock: Rule {}
+            if root.dock: Choice { label: "停止播放"; glyph: Glyph.stop; activate => { root.choose("stop", ""); } }
+        }
+    }
+    share-panel := MenuSurface {
+        visible: root.sharing; width: 144px; height: 60px;
+        x: main.x + main.width + self.width < root.width ? main.x + main.width - 6px : max(4px, main.x - self.width + 6px);
+        y: clamp(root.branch-y, 4px, max(4px, root.height - self.height - 4px)) + (1 - self.opacity) * 3px;
+        opacity: root.sharing ? 1 : 0; animate opacity { duration: Ink.feedback; easing:ease-out; }
+        share-touch := TouchArea {
+            moved => {root.sub-index = -1;}
+            link := LineEdit {visible:false; width:0px; height:0px; read-only:true; text:root.share-url;}
+            VerticalLayout {padding:6px;
+                Choice { label:"拷贝链接"; glyph:Glyph.share; active: root.sub-index == 0; activate => {root.copy-link();} }
+                Choice { label:"显示分享链接"; glyph:Glyph.globe; active: root.sub-index == 1; activate => {root.choose("share", "");} }
+            }
+        }
+    }
+    sub := MenuSurface {
+        visible: root.expanded; width: clamp(destinations.preferred-width + 12px, 134px, 254px);
+        height: min(root.sub-height, root.height - 8px);
+        x: main.x + main.width + self.width < root.width ? main.x + main.width - 6px : max(4px, main.x - self.width + 6px);
+        y: clamp(root.branch-y, 4px, max(4px, root.height - self.height - 4px)) + (1 - self.opacity) * 3px;
+        opacity: root.expanded ? 1 : 0;
+        animate opacity { duration: Ink.feedback; easing: ease-out; }
+        sub-touch := TouchArea {
+            moved => { root.sub-index = -1; }
+            sub-scroll := ScrollView {
+                x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+                horizontal-scrollbar-policy: always-off; content-width: self.width; content-height: root.sub-height - 12px;
+                Choice { x: 0px; y: 0px; width: parent.width; label: "新建播放列表"; active: root.sub-index == 0;
+                    glyph: root.kind == "歌曲" ? Glyph.none : Glyph.plus; activate => { root.select-list(""); } }
+                if root.lists.length > 0: Rule { y: 24px; width: parent.width; }
+                if root.grouped: Caption { x: 10px; y: 35px; height: 20px; text: "最近使用"; color: MusicMenuStyle.text.with-alpha(0.65); font-size: 11px; font-weight: 600; }
+                for recent[i] in root.grouped ? root.recent : []: Choice {
+                    x: 0px; y: 55px + i * 24px; width: parent.width; glyph: Glyph.lists; label: recent.name;
+                    activate => { root.select-list(recent.id); }
+                }
+                if root.grouped: Rule { y: root.rows-top - 31px; width: parent.width; }
+                if root.grouped: Caption { x: 10px; y: root.rows-top - 20px; height: 20px; text: "所有播放列表"; color: MusicMenuStyle.text.with-alpha(0.65); font-size: 11px; font-weight: 600; }
+                destinations := VerticalLayout {
+                    x: 0px; y: root.rows-top; width: parent.width; height: root.lists.length * 24px;
+                    for item[i] in root.lists: Choice { label: item.name; accessible-name: "添加到：" + item.name; glyph: Glyph.lists; active: root.sub-index == i + 1;
+                        activate => { root.select-list(item.id); } }
+                }
+            }
+        }
+    }
+}
+
+export component MusicMenu inherits Rectangle {
+    in property <string> kind: "歌曲";
+    in property <string> resource-id;
+    in property <bool> catalog;
+    in property <bool> mapped;
+    in property <bool> playable: true;
+    in property <bool> can-queue: true;
+    in property <bool> can-shuffle;
+    in property <string> share-url;
+    in property <bool> can-share: root.share-url != "";
+    in property <bool> can-describe;
+    in property <bool> editable;
+    in property <bool> queue-row;
+    in property <bool> dock;
+    in property <bool> history;
+    in property <bool> upcoming;
+    in property <bool> first;
+    in property <bool> last;
+    in property <bool> has-artist;
+    in property <bool> has-album;
+    in property <string> open-label;
+    in property <[string]> selection;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> duration;
+    callback play();
+    callback open();
+    callback shuffle();
+    callback queue(bool);
+    callback share();
+    callback extra(string);
+    callback opening();
+    callback closed();
+    in property <string> copy-text;
+    out property <bool> showing;
+    private property <Point> anchor;
+    private property <string> identity;
+    private property <[string]> ids;
+    private property <bool> collection: root.kind == "专辑" || root.kind == "播放列表";
+    private property <bool> online: root.catalog && root.resource-id != "" && (CloudLibrary.can-add(root.kind) || root.kind == "艺人");
+    public function at(pos: Point) {
+        root.opening();
+        root.identity = root.resource-id;
+        root.ids = root.selection.length > 0 ? root.selection : [root.catalog ? "apple-music:song:" + root.identity : root.identity];
+        root.anchor = pos;
+        root.showing = true;
+        popup.show();
+    }
+    public function show(pos: Point) {
+        root.at({x: root.absolute-position.x + pos.x, y: root.absolute-position.y + pos.y});
+    }
+    private property <bool> stopping;
+    Timer {
+        interval: Ink.release; running: root.stopping;
+        triggered => { root.stopping = false; root.dispatch("stop", ""); }
+    }
+    function dispatch(action: string, list: string) {
+        popup.close();
+        root.showing = false;
+        root.closed();
+        if action == "" || root.identity != root.resource-id { return; }
+        if action == "playlist" {
+            if root.collection { CloudLibrary.add-collection(root.kind, root.identity, list); }
+            else if list == "" { CloudLibrary.start("new", root.ids); }
+            else { CloudLibrary.append(list, root.ids); }
+        } else if action == "add" { CloudLibrary.add(root.kind, root.identity); }
+        else if action == "favorite" { CloudLibrary.favorite(root.kind, root.identity); }
+        else if action == "station" { CloudLibrary.play-station(root.kind, root.identity); }
+        else if action == "songs" { CloudLibrary.add-songs(root.identity, root.title); }
+        else if action == "share" { root.share(); }
+        else if action == "open" { root.open(); }
+        else if action == "details" && root.title != "" { CloudLibrary.details(root.ids[0], root.title, root.artist, root.album, root.duration); }
+        else if action == "play" { root.play(); }
+        else if action == "shuffle" { root.shuffle(); }
+        else if action == "next" || action == "last" { root.queue(action == "next"); }
+        else { root.extra(action); }
+    }
+    @children
+    popup := PopupWindow {
+        x: -root.absolute-position.x; y: -root.absolute-position.y;
+        width: MotionViewport.width; height: MotionViewport.height;
+        close-policy: no-auto-close; forward-focus: panel;
+        panel := MusicPopup {
+            width: parent.width; height: parent.height;
+            dock: root.dock; history: root.history; upcoming: root.upcoming; copy-text: root.copy-text;
+            anchor: root.anchor; source: root.identity; kind: root.kind;
+            catalog: root.online || root.mapped || root.identity.starts-with("apple-music:song:") || root.identity.starts-with("apple-music:library-song:");
+            library-add: (root.online && CloudLibrary.can-add(root.kind)) || root.mapped || root.identity.starts-with("apple-music:song:");
+            offer-lists: (root.kind == "艺人" && root.selection.length > 0) || (root.online && CloudLibrary.can-add(root.kind)) || CloudLibrary.is-track(root.identity)
+                || root.identity.starts-with("album:cloud:") || root.identity.starts-with("apple-music:library-playlist:");
+            multi: root.kind == "歌曲" && root.ids.length > 1; playable: root.playable; can-queue: root.can-queue; can-shuffle: root.can-shuffle;
+            can-share: root.can-share; share-url: root.share-url; can-describe: root.can-describe; editable: root.editable; open-label: root.open-label;
+            has-artist: root.has-artist; has-album: root.has-album; queue-row: root.queue-row; first: root.first; last: root.last;
+            opacity: root.stopping ? 0 : 1;
+            animate opacity {duration: Ink.release; easing: ease-out;}
+            choose(action, list) => {
+                if root.stopping { return; }
+                if action == "stop" && !Ink.reduced-motion { root.stopping = true; }
+                else { root.dispatch(action, list); }
+            }
+        }
+    }
+}
