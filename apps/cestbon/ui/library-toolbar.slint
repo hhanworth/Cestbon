@@ -1,0 +1,144 @@
+import { Choice, MenuSurface, Rule } from "music-menu.slint";
+import { MotionViewport } from "motion-components.slint";
+import { Caption, GlassPanel, Ink, SearchField } from "components.slint";
+import { PlayerButton } from "shell-player.slint";
+import { Glyph } from "shell-icons.slint";
+
+export component LibraryToolbar inherits Rectangle {
+    in property <string> title;
+    in property <string> group-title;
+    in property <float> glass-darkness: Ink.light-theme ? 0 : 1;
+    in property <bool> songs;
+    in property <bool> only-favorites;
+    in property <bool> favorites-available;
+    in-out property <bool> stripes;
+    in-out property <bool> cloud-icons;
+    callback favorites(bool);
+    in property <bool> artist-list;
+    in property <bool> artist-descending;
+    callback order-artists(bool);
+    in property <bool> playlists;
+    in property <bool> signed-in;
+    in property <bool> syncing;
+    in property <[string]> artists;
+    in property <[string]> albums;
+    in property <int> artist-index;
+    in property <int> album-index;
+    in property <int> sort-index;
+    in property <bool> sort-descending;
+    in-out property <string> query;
+    callback filter(string);
+    callback sort(int);
+    callback artist(int,string);
+    callback album(int,string);
+    callback import-files();
+    callback sync();
+    height: Ink.toolbar-height;
+    private property <length> field-width: clamp(root.width - 164px,100px,210px);
+    Caption { x: 16px; y: 0px; height: 52px; width: max(0px, options.x - 24px); text: root.group-title != "" ? root.group-title : root.title;
+        color: Ink.text.with-alpha(Ink.light-theme ? 0.72 : 0.55); font-size: 13px; font-weight: 600; }
+    options := ContextMenuArea {
+        x: root.width - root.field-width - 52px; y: Ink.toolbar-inset; width: 36px; height: 36px;
+        Menu {
+            if root.artist-list: Menu {
+                title: "排序";
+                MenuItem {title: "艺人名称"; checked: true;}
+                MenuSeparator {}
+                MenuItem {title: "升序"; checked: !root.artist-descending; activated => {root.order-artists(false);}}
+                MenuItem {title: "降序"; checked: root.artist-descending; activated => {root.order-artists(true);}}
+            }
+            if root.songs: MenuItem {title: "交替行背景"; checked: root.stripes; activated => {root.stripes = !root.stripes;}}
+            if root.songs: MenuItem {title: "云端状态图标"; checked: root.cloud-icons; activated => {root.cloud-icons = !root.cloud-icons;}}
+            if root.songs: MenuSeparator {}
+            if root.songs: Menu {
+                title: "按艺人筛选";
+                for label[i] in root.artists: MenuItem {title: label; checked: root.artist-index == i; activated => {root.artist(i,label);} }
+            }
+            if root.songs: Menu {
+                title: "按专辑筛选";
+                for label[i] in root.albums: MenuItem {title: label; checked: root.album-index == i; activated => {root.album(i,label);} }
+            }
+            if root.songs || root.artist-list: MenuSeparator {}
+            if !root.playlists: MenuItem {title: "导入音乐…"; activated => {root.import-files();}}
+            MenuItem {title: root.syncing ? "正在同步…" : root.signed-in ? "同步资料库" : "同步资料库（请先登录）"; enabled: root.signed-in && !root.syncing; activated => {root.sync();}}
+        }
+        GlassPanel { corner-radius: 18px; border-color: Ink.line;
+            background: Ink.light-theme ? #00000008 : #ffffff1b;
+            drop-shadow-blur: 3px; drop-shadow-offset-y: 0px; }
+        trigger := PlayerButton {
+            ink: #252525.mix(#f7f7f7,1 - root.glass-darkness); glyph: Glyph.sort;
+            label: "显示与排序选项"; icon-size: 21px;
+            activate => {
+                if root.songs { filters.show(); }
+                else { options.show({x: 0px, y: 40px}); }
+            }
+        }
+        filters := PopupWindow {
+            x: -options.absolute-position.x; y: -options.absolute-position.y;
+            width: MotionViewport.width; height: MotionViewport.height;
+            close-policy: no-auto-close; forward-focus: focus;
+            focus := FocusScope {
+                private property <bool> sorting;
+                function dismiss() { filters.close(); trigger.focus(); }
+                capture-key-pressed(event) => {
+                    if event.text == Key.Escape { self.dismiss(); return accept; }
+                    if event.text == Key.RightArrow { self.sorting = true; return accept; }
+                    if event.text == Key.LeftArrow { self.sorting = false; return accept; }
+                    return reject;
+                }
+                TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down {focus.dismiss();} } }
+                main := MenuSurface {
+                    width: 156px; height: 130px;
+                    x: clamp(options.absolute-position.x - 5px, 4px, parent.width - self.width - 4px);
+                    y: options.absolute-position.y + options.height + 3px;
+                    TouchArea {}
+                    VerticalLayout {
+                        padding: 6px; spacing: 0px;
+                        Choice { label: "所有歌曲"; checkable: true; checked: !root.only-favorites;
+                            changed hovered => {if self.hovered {focus.sorting = false;}}
+                            activate => {focus.dismiss(); root.favorites(false);} }
+                        Choice { label: "仅喜爱"; checkable: true; checked: root.only-favorites; enabled: root.favorites-available;
+                            changed hovered => {if self.hovered {focus.sorting = false;}}
+                            activate => {focus.dismiss(); root.favorites(true);} }
+                        Rule {}
+                        Choice { label: "排序选项"; checkable: true; branch: true; active: focus.sorting;
+                            changed hovered => {if self.hovered {focus.sorting = true;}}
+                            activate => {focus.sorting = true;} }
+                        Rule {}
+                        Choice { label: "查看显示选项"; checkable: true;
+                            changed hovered => {if self.hovered {focus.sorting = false;}}
+                            activate => {focus.dismiss(); options.show({x: 0px, y: 40px});} }
+                    }
+                }
+                sort-menu := MenuSurface {
+                    visible: focus.sorting;
+                    width: 140px; height: 167px;
+                    x: main.x + main.width + self.width < MotionViewport.width ? main.x + main.width - 4px : max(4px, main.x - self.width + 4px);
+                    y: min(main.y + 59px, MotionViewport.height - self.height - 4px);
+                    TouchArea {}
+                    VerticalLayout {
+                        padding: 6px; spacing: 0px;
+                        for title[i] in ["标题", "艺人", "专辑", "时长"]: Choice {
+                            label: title; checkable: true; checked: root.sort-index == i;
+                            activate => { if root.sort-index != i {root.sort(i);} focus.dismiss(); }
+                        }
+                        Rule {}
+                        for title[i] in ["升序", "降序"]: Choice {
+                            label: title; checkable: true; checked: root.sort-descending == (i == 1);
+                            activate => { if !self.checked {root.sort(root.sort-index);} focus.dismiss(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    SearchField {
+        glass-darkness: root.glass-darkness;
+        x: root.width - root.field-width - 8px; y: Ink.toolbar-inset; width: root.field-width;
+        label: "在" + root.title + "中查找";
+        placeholder: "在" + root.title + "中查找";
+        text <=> root.query;
+        edited(q) => {root.filter(q);}
+        accepted(q) => {root.filter(q);}
+    }
+}

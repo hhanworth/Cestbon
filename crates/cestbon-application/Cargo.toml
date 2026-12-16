@@ -1,0 +1,24 @@
+[package]
+name = "cestbon-application"
+description = "Application service boundary for Cestbon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pinyin = { version = "=0.11.0", default-features = false, features = ["plain"] }
+natord = "=1.0.9"
+fastrand.workspace = true
+cestbon-domain.workspace = true
+cestbon-audio.workspace = true
+cestbon-lyrics.workspace = true
+cestbon-library.workspace = true
+cestbon-playback.workspace = true
+cestbon-persistence.workspace = true
+cestbon-visualization.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+symphonia.workspace = true

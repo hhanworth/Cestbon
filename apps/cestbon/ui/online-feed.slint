@@ -1,0 +1,366 @@
+import { MusicMenu } from "music-menu.slint";
+import { CloudLibrary } from "cloud-library.slint";
+import { ScrollView } from "scrolling.slint";
+import { Action, Caption, Heading, Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { MoreButton } from "shell-collection.slint";
+import { MotionArtwork } from "motion-artwork.slint";
+
+export struct FeedTile { key: string, title: string, subtitle: string, heading: string, description: string, kind: string, resource-id: string, share-url: string, cover: image }
+export struct FeedShelf { id: string, title: string, subtitle: string, more-url: string, layout: int, items: [FeedTile], release: FeedTile, release-title: string }
+export global FeedArt {
+    callback visible(string);
+}
+
+component FeedArtwork inherits Rectangle {
+    in property <FeedTile> tile;
+    in property <int> layout;
+    in property <bool> in-viewport: true;
+    in property <bool> play-motion;
+    in property <length> corner-radius: 6px;
+    border-radius: root.corner-radius;
+    background: Ink.raised;
+    clip: true;
+    init => { if root.in-viewport { FeedArt.visible(root.tile.key); } }
+    changed in-viewport => { if root.in-viewport { FeedArt.visible(root.tile.key); } }
+    Timer { interval: 200ms; running: root.in-viewport;
+        triggered => { FeedArt.visible(root.tile.key); }
+    }
+    if root.tile.cover.width > 0 && root.layout != 2 && !root.play-motion: Image {
+        source: root.tile.cover; image-fit: cover; width: parent.width; height: parent.height;
+    }
+    if root.tile.cover.width > 0 && (root.layout == 2 || root.play-motion): MotionArtwork {
+        width: parent.width; height: parent.height;
+        still: root.tile.cover; kind: root.tile.kind;
+        artwork-key: "feed:" + root.layout + ":" + root.tile.kind + ":" + root.tile.resource-id;
+        inset-still: root.layout == 2 && root.tile.cover.width == root.tile.cover.height;
+        resource-id: root.tile.resource-id; layout: root.layout; in-viewport: root.play-motion && root.in-viewport;
+    }
+    if root.tile.key == "apple-music-replay": Rectangle {
+        background: @linear-gradient(135deg,#ffe45c,#ff8a24 24%,#fd387a 57%,#9649ee 82%,#42dfeb);
+        Rectangle { private property <length> light-x: self.width * 0.9; private property <length> light-y: self.height * 0.05;
+            background: @radial-gradient(ellipse at self.light-x self.light-y, #00ffc5,transparent 70%); }
+    }
+    if root.tile.cover.width == 0 && root.tile.key != "apple-music-replay": Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: min(parent.width * 0.3, 54px); glyph: Glyph.record; ink: Ink.muted; }
+}
+
+component FeedMenu inherits MusicMenu {
+    in property <FeedTile> tile;
+    kind: root.tile.kind; resource-id: root.tile.resource-id; catalog: true;
+    title: root.tile.title; artist: root.tile.subtitle;
+    private property <bool> song: root.kind == "歌曲";
+    private property <bool> group: root.kind == "专辑" || root.kind == "播放列表";
+    can-describe: root.song; share-url: root.tile.share-url;
+    playable: root.song || root.group || root.kind == "电台"; can-queue: root.song || root.group; can-shuffle: root.group;
+    open-label: root.song || root.kind == "电台" ? "" : root.group ? "查看" + root.kind : "查看";
+    play => { if root.song || root.kind == "电台" { root.open(); } else { CloudLibrary.play-collection(root.kind, root.resource-id, "play"); } }
+    shuffle => { CloudLibrary.play-collection(root.kind, root.resource-id, "shuffle"); }
+    @children
+}
+
+export component FeedContents inherits VerticalLayout {
+    in property <length> covered-width;
+    in property <bool> artist;
+    private property <color> foreground: root.artist ? #fffffff0 : Ink.text;
+    private property <color> secondary: root.artist ? #ffffffb0 : Ink.muted;
+    in property <[FeedShelf]> sections;
+    in property <length> leading-inset;
+    in property <length> left-underlap;
+    in property <bool> active: true;
+    in property <length> viewport-top;
+    in property <length> viewport-bottom: 10000px;
+    callback open(string); callback queue(string,bool); callback share(string); callback more(string,string);
+    spacing: 24px;
+    for section in root.sections: section-view := Rectangle {
+        private property <length> gap: self.categories || self.expanded || self.available >= 960px ? 20px : 16px;
+        // Keep geometry, page position and expansion state even when the cards are unmounted.
+        private property <length> top: self.absolute-position.y;
+        private property <bool> nearby: root.active && self.top + self.height > root.viewport-top - 220px
+            && self.top < root.viewport-bottom + 220px;
+        private property <bool> categories: section.layout == 3;
+        private property <bool> tracks: section.layout == 4;
+        private property <bool> paired: self.tracks && section.release-title != "";
+        private property <bool> stacked: self.paired && self.width < 620px;
+        private property <length> release-size: self.stacked ? 118px : min(160px, self.width * 0.21);
+        private property <length> release-width: !self.paired || self.stacked ? 0px : (self.width - 18px) / max(2, floor((self.width + 40px) / 320px));
+        private property <length> chart-y: self.stacked ? self.release-size + 56px : 0px;
+        private property <bool> episodes: self.tracks && section.items.length > 0 && section.items[0].kind == "电台";
+        private property <int> lines: self.episodes || self.paired ? 3 : 4;
+        private property <length> line-height: self.episodes ? 118px : self.paired ? 54px : 56px;
+        private property <bool> hero: section.layout == 1 || section.layout == 5;
+        private property <bool> portrait: section.layout == 2;
+        private property <bool> artists: section.items.length > 0 && section.items[0].kind == "艺人";
+        private property <bool> recent: section.id == "recently-played" && section.layout == 0;
+        private property <bool> expanded;
+        changed recent => { self.expanded = false; }
+        // 横架从左侧 34px 起排，右侧露出下一列的 36px，侧栏下仍绘制静态封面。
+        private property <length> available: max(1px, self.width - self.release-width + root.leading-inset + 18px - root.covered-width);
+        private property <length> usable-width: self.categories ? self.width : self.paired ? max(1px,self.available - 70px)
+            : max(1px, self.available - 70px - self.gap);
+        private property <int> columns: self.categories ? Ink.album-columns(self.width + 68px)
+            : self.paired && !self.stacked ? max(1, floor((self.width + 40px) / 320px) - 1)
+            : self.hero || self.tracks ? max(1, floor(self.available / 320px))
+            : self.portrait ? max(1, floor(self.available / 240px))
+            : self.artists ? max(1, floor(self.available / 172px)) : Ink.album-columns(self.available);
+        private property <length> pitch: (self.usable-width + self.gap) / self.columns;
+        private property <length> tile-width: self.pitch - self.gap;
+        private property <length> art-height: self.categories ? self.tile-width * 9 / 16
+            : section.layout == 1 ? self.tile-width * 2 / 3 : self.portrait ? self.tile-width * 4 / 3 : self.tile-width;
+        private property <length> header-height: section.title == "" ? 0px : section.subtitle == "" ? (self.categories ? 34px : 32px) : 56px;
+        private property <length> scroll-x;
+        private property <length> last-pitch;
+        init => { self.last-pitch = self.pitch; }
+        changed pitch => {
+            if self.last-pitch > 0px && self.scroll-x < 0px && !self.expanded {
+                self.scroll-x = max(self.width - self.extent, self.scroll-x * (self.pitch / self.last-pitch));
+            }
+            self.last-pitch = self.pitch;
+        }
+        private property <int> item-columns: self.tracks ? ceil(section.items.length / self.lines) : section.items.length;
+        private property <length> extent: max(self.width - self.release-width, self.item-columns * self.pitch + root.covered-width + 18px);
+        height: self.chart-y + self.header-height + (self.categories ? ceil(section.items.length / self.columns) * (self.art-height + 20px)
+            : self.tracks ? max(self.release-width > 0px ? self.release-size : 0px, min(self.lines,section.items.length) * self.line-height)
+            : self.expanded ? ceil(section.items.length / self.columns) * (self.art-height + 62.5px) - 24px
+            : self.art-height + (self.portrait ? 0px : self.hero ? 60px : 38.5px));
+        if section-view.paired && section-view.nearby: Rectangle {
+            x: 0px; y: 0px; width: section-view.stacked ? parent.width : section-view.release-width - section-view.gap;
+            height: section-view.release-size + 32px;
+            Heading { x:0px; y:0px; width:parent.width; text: section.release-title; color: root.foreground; font-size:15px; height:20px; }
+            release-menu := FeedMenu {
+                tile: section.release; x:0px; y: 32px; width: parent.width; height: section-view.release-size;
+                open => {root.open(section.release.key);}
+                queue(next) => {CloudLibrary.play-collection(section.release.kind, section.release.resource-id, next ? "next" : "last");}
+                share => {root.share(section.release.share-url);}
+                release-hit := Pressable {
+                    x:0px; y:0px; width:parent.width; height:parent.height;
+                    accessible-label: "打开推荐：" + section.release.title;
+                    activate => {root.open(section.release.key);}
+                    context(pos) => {release-menu.at(pos);}
+                    FeedArtwork {x:0px; y:0px; tile: section.release; width: section-view.release-size; height: self.width; corner-radius: 8px;}
+                    Rectangle { x:0px; y:0px; width:section-view.release-size; height:self.width; border-radius:8px;
+                        background: #000000; opacity:release-hit.held ? 0.24 : release-hit.hovered ? 0.09 : 0; animate opacity {duration:Ink.feedback;} }
+                    VerticalLayout { x: section-view.release-size + 16px; width: max(1px,parent.width - self.x); height: parent.height;
+                        alignment:center; spacing:2px;
+                        if section.release.heading != "": Caption { text: section.release.heading; color:root.secondary; font-size:11px; height: 16px; }
+                        Caption {text:section.release.title; color:root.foreground; font-size:13px; font-weight:600; height:18px;}
+                        Caption {text:section.release.subtitle; color:root.secondary; font-size:12px; height:17px;}
+                    }
+                }
+                MoreButton { x: section-view.release-size - 32px; y:parent.height - 30px; ink:#fff;
+                    background:#00000077; border-radius:13px; opacity: release-hit.hovered || self.hovered || self.focused ? 1 : 0;
+                    animate opacity {duration:Ink.feedback;}
+                    label:"更多操作：" + section.release.title; context(pos) => {release-menu.at(pos);}
+                    activate => {release-menu.show({x:self.x,y:self.y + self.height});} }
+            }
+        }
+        if section.title != "": HorizontalLayout {
+            x: section-view.categories ? 8px : section-view.release-width; y: section-view.chart-y; width: max(1px, parent.width - self.x - root.covered-width); height: section-view.categories ? 28px : 20px; spacing: 4px;
+            title-hit := Pressable {
+                horizontal-stretch: 1;
+                accessible-label: !self.enabled ? section.title : (section-view.expanded ? "收起：" : "查看全部：") + section.title;
+                enabled: section.more-url != "" || section-view.recent;
+                activate => {
+                    if section-view.recent {
+                        section-view.scroll-x = 0px;
+                        section-view.expanded = !section-view.expanded;
+                    } else { root.more(section.more-url, section.title); }
+                }
+                HorizontalLayout { alignment: start; spacing: 2px; cross-axis-alignment: center;
+                    Heading { text: section.title; color: root.artist ? root.foreground : Ink.light-theme ? #232323 : Ink.text; font-size: 15px; font-family: "Noto Sans CJK SC"; }
+                    if title-hit.enabled: Icon {
+                        glyph: section-view.expanded ? Glyph.chevron-down : Glyph.chevron-right;
+                        ink: title-hit.hovered ? root.foreground : root.secondary; width: 16px;
+                    }
+                }
+            }
+        }
+        if section.subtitle != "": Caption { y: 28px; height: 20px; text: section.subtitle; width: parent.width; }
+        if section-view.nearby && section-view.categories: Rectangle {
+            y: section-view.header-height; width: parent.width; height: parent.height - self.y;
+            for tile[i] in section.items: category := Pressable {
+                x: mod(i,section-view.columns) * (section-view.tile-width + section-view.gap);
+                y: floor(i / section-view.columns) * (section-view.art-height + 20px);
+                width: section-view.tile-width; height: section-view.art-height; border-radius: 10px;
+                accessible-label: "浏览类别：" + tile.title;
+                activate => { root.open(tile.key); }
+                FeedArtwork {
+                    tile: tile; layout: 3; corner-radius: 10px;
+                    in-viewport: self.absolute-position.y + self.height > root.viewport-top && self.absolute-position.y < root.viewport-bottom;
+                }
+                Rectangle {
+                    border-radius: 10px; background: #000000;
+                    opacity: category.held ? 0.16 : category.hovered ? 0.035 : 0;
+                    animate opacity { duration: category.held ? Ink.feedback : Ink.release; easing: ease-out; }
+                }
+                Rectangle { border-radius: 10px; border-width: 0.5px; border-color: Ink.light-theme ? #0000000e : #ffffff28; }
+                Caption { x: 12px; y: parent.height - 32px; width: parent.width - 24px; height: 24px; text: tile.title; color: #ffffff; font-weight: 700; font-size: 14px; }
+            }
+        }
+        if section-view.nearby && !section-view.categories: shelf-hover := TouchArea {
+            private property <length> shadow-space: section-view.portrait || section-view.hero ? 20px : 0px;
+            x: section-view.release-width - root.leading-inset - root.left-underlap;
+            y: section-view.chart-y + section-view.header-height - self.shadow-space;
+            width: parent.width - section-view.release-width + root.leading-inset + root.left-underlap; height: parent.height - self.y + self.shadow-space;
+            shelf := ScrollView {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            shelf-buttons: true; shelf-hovered: shelf-hover.has-hover;
+            shelf-leading-inset: root.leading-inset + root.left-underlap; shelf-trailing-inset: root.covered-width;
+            horizontal-scrollbar-policy: always-off; vertical-scrollbar-policy: always-off;
+            page-buttons: !section-view.expanded; page-label: section.title;
+            page-step: section-view.columns * section-view.pitch;
+            reflowing: root.covered-width > 0px && root.covered-width < Ink.panel-width;
+            page-button-y: section-view.tracks ? (self.height - 52px) / 2 : shelf-hover.shadow-space + (section-view.art-height - 52px) / 2 + (section-view.hero ? 56px : 0px);
+            content-width: section-view.expanded ? self.width : section-view.extent + root.leading-inset + root.left-underlap;
+            content-x <=> section-view.scroll-x;
+            content-height: self.height;
+            for tile[i] in section.items: tile-box := Rectangle {
+                x: root.left-underlap + root.leading-inset + (section-view.tracks ? floor(i / section-view.lines) : section-view.expanded ? mod(i,section-view.columns) : i) * section-view.pitch;
+                y: section-view.tracks ? mod(i,section-view.lines) * section-view.line-height : section-view.expanded ? floor(i / section-view.columns) * (self.height + 24px) : shelf-hover.shadow-space;
+                width: section-view.tile-width; height: section-view.tracks ? section-view.line-height : section-view.expanded ? section-view.art-height + 38.5px : shelf.height - shelf-hover.shadow-space * 2;
+                private property <length> viewport-x: self.x + shelf.content-x;
+                private property <length> top: section-view.top + shelf-hover.y + self.y;
+                private property <bool> nearby: self.viewport-x + self.width > -self.width && self.viewport-x < shelf.width + self.width;
+                if section-view.tracks && tile-box.nearby: Rectangle {
+                    track-menu := FeedMenu {
+                        tile: tile; open => {root.open(tile.key);} queue(next) => {if tile.kind == "歌曲" { root.queue(tile.key,next); } else { CloudLibrary.play-collection(tile.kind,tile.resource-id,next ? "next" : "last"); }} share => {root.share(tile.share-url);}
+                        track := Pressable {
+                            context(pos) => { track-menu.at(pos); }
+                            accessible-label: (section-view.episodes ? "播放电台：" : "播放：") + tile.title; activate => {root.open(tile.key);}
+                            background: self.held ? root.foreground.with-alpha(0.16) : self.hovered ? root.foreground.with-alpha(0.06) : transparent;
+                            border-radius:6px; animate background {duration: Ink.feedback;}
+                            HorizontalLayout { spacing: 12px; padding-right: 30px; cross-axis-alignment: center;
+                                FeedArtwork {
+                                    tile: tile; width: section-view.episodes ? 102px : 48px; height: self.width;
+                                    in-viewport: self.absolute-position.y + self.height > root.viewport-top && self.absolute-position.y < root.viewport-bottom;
+                                }
+                                VerticalLayout { alignment: center; horizontal-stretch: 1; spacing: 2px;
+                                    Caption {text: tile.title; color: root.foreground;}
+                                    if tile.subtitle != "": Caption {text: tile.subtitle; color:root.secondary; font-size: 12px;}
+                                }
+                            }
+                        }
+                        MoreButton { x: parent.width - 28px; y: (parent.height - self.height) / 2; ink:root.secondary; label: "更多操作：" + tile.title; context(pos) => {track-menu.at(pos);} activate => {track-menu.show({x:self.x,y:self.y + self.height});} }
+                    }
+                    if !section-view.episodes && mod(i,section-view.lines) != section-view.lines - 1: Rectangle { x: 60px; y: parent.height - 1px; width: parent.width - 60px; height: 1px; background: root.artist ? #ffffff24 : Ink.line; }
+                }
+                if !section-view.tracks && tile-box.nearby
+                    && (!section-view.expanded || (tile-box.top + tile-box.height > root.viewport-top - 220px && tile-box.top < root.viewport-bottom + 220px)): Rectangle {
+                    if section-view.portrait || section-view.hero: Rectangle {
+                        y: section-view.hero ? 56px : 0px; width: parent.width; height: section-view.art-height; border-radius: 8px;
+                        background: Ink.surface;
+                        drop-shadow-offset-y: 9px; drop-shadow-blur: 20px;
+                        drop-shadow-color: Ink.light-theme ? #00000024 : #0000003a;
+                    }
+                    card-menu := FeedMenu {
+                        width: parent.width; height: parent.height;
+                        tile: tile; open => {root.open(tile.key);} queue(next) => {if tile.kind == "歌曲" { root.queue(tile.key,next); } else { CloudLibrary.play-collection(tile.kind,tile.resource-id,next ? "next" : "last"); }} share => {root.share(tile.share-url);}
+                        card := Pressable {
+                            context(pos) => { card-menu.at(pos); }
+                            width: parent.width; height: parent.height;
+                            accessible-label: (tile.kind == "电台" ? "播放电台：" : "打开推荐：") + tile.title; border-radius: 6px;
+                            activate => {root.open(tile.key);}
+                            if section-view.hero: VerticalLayout {
+                                y: 0px; height: 52px; width: parent.width; spacing: 1px;
+                                Caption {text: tile.heading; font-size: 10px; height: 14px; font-weight: 600;}
+                                Caption {text: tile.title; color: Ink.text; font-size: 14px; height:20px;}
+                                if tile.subtitle != "": Caption {text: tile.subtitle; color:root.secondary; font-size: 12px;}
+                                if tile.subtitle == "": Rectangle {vertical-stretch:1;}
+                            }
+                            art := FeedArtwork { y: section-view.hero ? 56px : 0px; width: parent.width; height: section-view.art-height; tile: tile; layout: section.layout;
+                                corner-radius: section-view.artists ? self.width / 2 : section-view.portrait ? 9px : 8px;
+                                // 普通方卡保留静态封面，横架边缘预览和侧栏下的海报不占解码位。
+                                play-motion: (section-view.portrait || section-view.hero)
+                                    && tile-box.viewport-x + self.width / 2 > root.left-underlap
+                                    && tile-box.viewport-x + self.width / 2 < shelf.width - root.covered-width
+                                    && tile-box.top + self.y + self.height * 0.75 > root.viewport-top
+                                    && tile-box.top + self.y + self.height * 0.25 < root.viewport-bottom;
+                                in-viewport: tile-box.viewport-x + self.width > 0px && tile-box.viewport-x < shelf.width
+                                    && tile-box.top + self.y + self.height > root.viewport-top
+                                    && tile-box.top + self.y < root.viewport-bottom;
+                            }
+                            Rectangle { y: art.y; width: art.width; height: art.height; border-radius: section-view.artists ? self.width / 2 : section-view.portrait ? 9px : 8px; background: #000000; opacity: card.held ? 0.14 : 0; animate opacity {duration: Ink.feedback;} }
+                            Rectangle { y: art.y; width: art.width; height: art.height; border-radius: section-view.artists ? self.width / 2 : section-view.portrait ? 9px : 8px; border-width: 0.5px; border-color: Ink.light-theme ? #00000016 : #ffffff26; }
+                            if section-view.portrait: Rectangle {
+                                y: art.height - 104px; height: 104px; width: parent.width; border-radius: 9px;
+                                background: @linear-gradient(180deg, transparent, #0000004c);
+                                VerticalLayout { padding: 16px; padding-top: 8px; alignment: end; spacing: 2px;
+                                    if tile.heading != "": Caption {text: tile.heading; color: #ffffff; font-family: "Noto Sans CJK SC"; font-size: 11px; font-weight: 500;}
+                                    Caption {text: tile.heading != "" || tile.cover.width == tile.cover.height ? tile.title : tile.subtitle; color: #ffffff; font-family: "Noto Sans CJK SC"; font-size: tile.heading != "" || tile.cover.width == tile.cover.height ? 13px : 11px; font-weight: 600;}
+                                    if tile.description != "": Caption {text: tile.description; color: #ffffff; font-family: "Noto Sans CJK SC"; font-weight: 500; font-size: 11px; wrap: word-wrap; max-height: 48px;}
+                                }
+                            }
+                            if !section-view.portrait && !section-view.hero: VerticalLayout {
+                                x: 0px; y: art.height + 7px; width: parent.width; height: self.preferred-height;
+                                Caption {
+                                    text: tile.title; color: root.artist ? root.foreground : Ink.light-theme ? #232323 : #d8d7d5;
+                                    font-family: "Noto Sans CJK SC"; font-size: 12px; font-weight: 500;
+                                    height: 15px; horizontal-alignment: section-view.artists ? center : left;
+                                }
+                                if !section-view.artists: Caption {
+                                    text: tile.subtitle; color: root.artist ? root.secondary : Ink.light-theme ? #747474 : #918f8c;
+                                    font-family: "Noto Sans CJK SC"; font-size: 12px; font-weight: 500; height: 15px;
+                                }
+                            }
+                            if section-view.hero && tile.description != "": Rectangle {
+                                x: 0px; y: art.y + art.height - 68px; width: parent.width; height: 68px; border-radius: 6px;
+                                background: @linear-gradient(180deg,transparent,#000000a0);
+                                Caption { x: 12px; y: 18px; width: parent.width - 40px; height: 42px; text: tile.description; color: #ffffff; wrap: word-wrap; font-size: 12px; }
+                            }
+                        }
+                        if section-view.hero: MoreButton {
+                            opacity: tile.kind != "电台" || card.hovered || self.hovered || self.focused ? 1 : 0;
+                            animate opacity { duration: Ink.feedback; }
+                            x: parent.width - 28px; y: section-view.art-height + 22px;
+                            ink: #ffffff;
+                            label: "更多操作：" + tile.title; context(pos) => {card-menu.at(pos);} activate => {card-menu.show({x:self.x,y:self.y + self.height});}
+                        }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+export component OnlineFeed inherits ScrollView {
+    in property <length> left-underlap;
+    in property <length> panel-width;
+    in-out property <length> scroll-y <=> root.content-y;
+    in property <[FeedShelf]> sections;
+    in property <string> title;
+    in property <string> status;
+    in property <bool> loading;
+    in property <bool> home;
+    in property <bool> radio;
+    callback stations();
+    in property <length> top-inset;
+    in property <bool> content-ready: true;
+    private property <bool> show-content: !root.home || (root.sections.length > 0 && root.content-ready);
+    in property <bool> back-enabled;
+    callback open(string); callback queue(string,bool); callback share(string); callback more(string,string); callback refresh(); callback back();
+    horizontal-scrollbar-policy: always-off;
+    vertical-scrollbar-policy: root.show-content && root.content-height > root.height ? always-on : always-off;
+    vertical-scrollbar-inset-top: 52px;
+    vertical-scrollbar-inset-right: root.panel-width;
+    vertical-scrollbar-inset-bottom: 88px;
+    content-width: self.width;
+    content-height: root.show-content ? content.preferred-height : 0px;
+    ContextMenuArea {
+        width: root.width; height: root.height;
+        Menu { MenuItem { title: "刷新"; enabled: !root.loading; activated => {root.refresh();} } }
+    }
+    content := VerticalLayout {
+        visible: root.show-content;
+        x: 0px; width: root.width - 18px; height: self.preferred-height;
+        padding-top: root.top-inset; padding-left: root.left-underlap + 34px; padding-bottom: 86px; spacing: 20px;
+        HorizontalLayout { height: 44px; padding-right: root.panel-width; cross-axis-alignment: center; spacing: 10px;
+            if root.back-enabled: Action {label:"返回"; glyph:Glyph.back; quiet:true; icon-only:true; activate=>{root.back();}}
+            Heading {text:root.title; font-family: "Noto Sans CJK SC"; font-size: 32px; color: Ink.light-theme ? #232323 : Ink.text; horizontal-stretch:1;}
+            if root.radio: Action {label:"搜索电台"; glyph:Glyph.search; quiet:true; icon-only:true; activate=>{root.stations();}}
+            Action {visible: !root.home; opacity: self.hovered || self.focused ? 1 : 0; label:"刷新推荐"; glyph:Glyph.refresh; quiet:true; icon-only:true; enabled:!root.loading; activate=>{root.refresh();}}
+        }
+        if !root.home && root.status != "": Caption {text:root.status; wrap:word-wrap;}
+        FeedContents { left-underlap: root.left-underlap; covered-width: root.panel-width; active: root.visible && root.show-content; leading-inset: 34px; sections:root.sections; viewport-top: root.absolute-position.y; viewport-bottom: root.absolute-position.y + root.height;
+            open(key)=>{root.open(key);} queue(key,next)=>{root.queue(key,next);} share(url)=>{root.share(url);} more(url,title)=>{root.more(url,title);} }
+    }
+}

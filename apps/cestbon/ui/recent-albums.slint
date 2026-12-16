@@ -1,0 +1,50 @@
+import { RowBand, ScrollView, WindowedRows } from "scrolling.slint";
+import { Caption, CoverView, Heading, Ink, Pressable } from "components.slint";
+import { FacetRow, LibraryAlbumMenu } from "local-detail.slint";
+import { ArtworkDemand } from "library-artwork.slint";
+
+export struct RecentAlbumSection { title: string, rows: [FacetRow] }
+
+export component RecentAlbums inherits ScrollView {
+    in property <[RecentAlbumSection]> sections;
+    callback open(string);
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.width;
+    content-height: groups.preferred-height;
+    groups := VerticalLayout {
+        x: 0px; y: 0px; width: max(1px,root.width - 52px); height: self.preferred-height; spacing: 0px; padding-top: 14px; padding-bottom: 86px;
+        for group[index] in root.sections: section := Rectangle {
+            private property <int> columns: Ink.album-columns(root.width + 34px);
+            private property <length> art-size: (self.width - 20px * (self.columns - 1)) / self.columns;
+            private property <length> header: index == 0 ? 0px : 60px;
+            height: self.header + ceil(group.rows.length / self.columns) * (self.art-size + 72px);
+            if index > 0: Heading { x:0px; y:0px; width:parent.width; text: group.title; font-size: 17px; height: 28px; }
+            tiles := WindowedRows {
+                x: 0px; y: section.header; width: parent.width;
+                total: group.rows.length; columns: section.columns; pitch: section.art-size + 72px; lines: 3;
+                viewport-top: root.absolute-position.y; viewport-height: root.height;
+                for line in tiles.groups: band := RowBand {
+                    band: line; columns: tiles.columns; lines: tiles.lines; pitch: tiles.pitch;
+                    for col in tiles.count(line): card := Pressable {
+                        private property <FacetRow> data: group.rows[band.first + col];
+                        x: mod(col,section.columns) * (section.art-size + 20px);
+                        y: floor(col / tiles.columns) * tiles.pitch;
+                        width: section.art-size; height: section.art-size + 52px;
+                        ArtworkDemand { artwork-key: card.data.id;
+                            in-viewport: card.absolute-position.y + card.height > root.absolute-position.y
+                                && card.absolute-position.y < root.absolute-position.y + root.height; }
+                        accessible-label: "打开专辑：" + card.data.name;
+                        activate => {root.open(card.data.id);}
+                        context(pos) => {menu.at(pos);}
+                        menu := LibraryAlbumMenu { resource-id: card.data.id; open => {root.open(card.data.id);} }
+                        CoverView { x:0px; y:0px; width: section.art-size; height: section.art-size; cover: card.data.cover; border-radius: 8px; }
+                        Rectangle { x:0px; y:0px; width: section.art-size; height: section.art-size; border-radius: 8px; background: #000000; opacity: card.held ? 0.14 : 0; }
+                        album-name := Caption { x:0px; y: section.art-size + 6px; height: min(31px, self.preferred-height); width: section.art-size;
+                            text: card.data.name; color: Ink.text; font-size: 12px; font-weight: 500; wrap: word-wrap; }
+                        Caption { x:0px; y: album-name.y + album-name.height; height: 16px; width: section.art-size; text: card.data.artist; font-size: 12px; }
+                    }
+                }
+            }
+        }
+    }
+}

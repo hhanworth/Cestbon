@@ -1,0 +1,10 @@
+[package]
+name = "cestbon-persistence"
+description = "SQLite persistence for the Cestbon local music library"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+cestbon-domain.workspace = true
+rusqlite.workspace = true

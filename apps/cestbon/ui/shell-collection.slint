@@ -1,0 +1,312 @@
+import { MusicMenu } from "music-menu.slint";
+import { CloudLibrary } from "cloud-library.slint";
+import { ListView } from "scrolling.slint";
+
+import { Action, Caption, ControlFeedback, EmptyState, Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+
+export struct MusicRow { id: string, title: string, detail: string, duration: string, artist: string, album: string }
+
+export component MoreButton inherits Pressable {
+    in property <string> label: "更多操作";
+    in property <color> ink: Ink.muted;
+    width: 28px;
+    height: 26px;
+    border-radius: 6px;
+    accessible-label: root.label;
+    ControlFeedback {
+        x: 1px; y: 1px; width: max(0px, root.width - 2px); height: max(0px, root.height - 2px);
+        corner-radius: 5px; hovered: root.hovered; held: root.held; enabled: root.enabled; ink: root.ink;
+    }
+    Icon { glyph: Glyph.more; ink: root.ink; width: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    Tooltip { text: @markdown("\{root.label}"); }
+}
+
+export component TrackTable inherits Rectangle {
+    in-out property <length> scroll-y;
+    callback user-scrolled();
+    in property <[MusicRow]> rows;
+    in property <string> page;
+    in property <string> current-id;
+    in property <bool> stripes: true;
+    in property <bool> cloud-icons: true;
+    in property <int> sort-index;
+    in property <bool> sort-descending;
+    callback sort(int);
+    in property <image> artwork;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    callback play-row(string);
+    callback enqueue(string);
+    callback enqueue-next(string);
+    in-out property <[string]> selected-ids;
+    pure callback selection-range(int, int) -> [string];
+    pure callback selection-contains([string], string) -> bool;
+    pure callback selection-toggle([string], string) -> [string];
+    callback enqueue-selection([string], bool);
+    callback show-details(string);
+    callback explore(string,string);
+    pure callback drag-item(string) -> data-transfer;
+    pure callback accept-drag(data-transfer) -> bool;
+    callback drop-item(data-transfer,string);
+    callback move-up(string);
+    callback move-down(string);
+    callback remove-entry(string);
+    private property <int> selected-index: -1;
+    private property <int> selection-anchor: -1;
+    function select-index(index: int, extend: bool, toggle: bool) {
+        if index < 0 || index >= root.rows.length { return; }
+        root.selected-index = index;
+        if root.queue {
+            root.selected-ids = [root.rows[index].id];
+            root.selection-anchor = index;
+        } else if extend && root.selection-anchor >= 0 {
+            root.selected-ids = root.selection-range(min(root.selection-anchor, index), max(root.selection-anchor, index));
+            if root.selected-ids.length == 0 { root.selected-ids = [root.rows[index].id]; }
+        } else if toggle {
+            root.selected-ids = root.selection-toggle(root.selected-ids, root.rows[index].id);
+            root.selection-anchor = index;
+        } else {
+            root.selected-ids = [root.rows[index].id];
+            root.selection-anchor = index;
+        }
+    }
+    function enqueue-row(id: string, next: bool) {
+        if root.selected-ids.length > 1 && root.selection-contains(root.selected-ids, id) {
+            root.enqueue-selection(root.selected-ids, next);
+        } else if next { root.enqueue-next(id); }
+        else { root.enqueue(id); }
+    }
+    private property <bool> queue: root.page == "queue";
+    private property <bool> songs: root.page == "library";
+    // 歌曲视图保持单行密度，窗口收窄时列头与表体一起水平滚动。
+    private property <length> table-width: root.songs ? max(768px, root.width) : root.width;
+    private property <bool> wide: root.table-width >= 570px;
+    private property <length> row-height: root.queue || !root.wide ? 42px : 22px;
+    private property <int> footer-rows: root.songs ? max(5, floor((root.height - 22px) / root.row-height) - root.rows.length)
+        : ceil(74px / root.row-height);
+    changed page => { root.selected-index = -1; root.selection-anchor = -1; root.selected-ids = []; }
+    changed rows => { root.selected-index = -1; root.selection-anchor = -1; root.selected-ids = []; }
+    vertical-stretch: 1;
+    clip: true;
+    if root.rows.length == 0: EmptyState {
+        glyph: root.queue ? Glyph.queue : root.page == "recent" ? Glyph.history : Glyph.collection;
+        title: root.empty-title;
+        hint: root.empty-hint;
+    }
+    if root.rows.length > 0: VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: 22px;
+            background: root.songs && !Ink.light-theme ? #222526 : transparent;
+            if root.songs: Rectangle {
+                x: list.content-x; width: root.table-width; height: parent.height;
+                for column[i] in [
+                    {text: "标题", left: 25px, span: 200px},
+                    {text: "艺人", left: 311px, span: 125px},
+                    {text: "专辑", left: 436px, span: 235px},
+                    {text: "时长", left: 252px, span: 59px}
+                ]: heading := Pressable {
+                    x: column.left; y: 0px; width: column.span; height: parent.height;
+                    accessible-label: "按" + column.text + "排序";
+                    background: self.held ? Ink.selected : self.hovered ? Ink.raised : transparent;
+                    animate background {duration: Ink.feedback;}
+                    activate => {root.sort(i);}
+                    Caption { x: 5px; width: parent.width - (root.sort-index == i ? 21px : 10px); text: column.text; color: Ink.text; font-weight: 550; horizontal-alignment: i == 3 ? right : left; }
+                    if root.sort-index == i: Path {
+                        x: parent.width - 13px; y: 9px; width: 7px; height: 4px;
+                        viewbox-width: 7; viewbox-height: 4; stroke: Ink.muted; stroke-width: 1px;
+                        commands: root.sort-descending ? "M0 0 L3.5 4 L7 0" : "M0 4 L3.5 0 L7 4";
+                    }
+                }
+                if root.cloud-icons: Icon { glyph: Glyph.cloud; ink: Ink.text; x: 230px; y: 2px; width: 18px; }
+                for edge in [25px,225px,252px,311px,436px,671px]: Rectangle {
+                    x: edge; y: 2px; height: 18px; width: 1px; background: Ink.line;
+                }
+            }
+            if !root.songs: HorizontalLayout {
+                padding-left: root.queue ? 8px : 28px; padding-right: 16px; spacing: 12px; cross-axis-alignment: center;
+                if root.queue: Rectangle {width: 46px;}
+                Caption {text: root.wide ? "标题" : "歌曲 / 艺人"; horizontal-stretch: 1; color: Ink.text;}
+                Rectangle {width: 54px;}
+                Caption {text: "时长"; width: 42px; color: Ink.text; horizontal-alignment: right;}
+                if root.wide: Caption {text: "艺人"; width: root.width * 0.22; color: Ink.text;}
+                if root.wide: Caption {text: "专辑"; width: root.width * 0.26; color: Ink.text;}
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Ink.line; }
+        }
+        list := ListView {
+            content-y <=> root.scroll-y; scrolled => {root.user-scrolled();}
+            vertical-stretch: 1;
+            content-width: root.table-width;
+            horizontal-scrollbar-policy: root.songs && root.table-width > self.width ? always-on : always-off;
+            vertical-scrollbar-policy: root.songs && self.content-height > self.height ? always-on : as-needed;
+            vertical-scrollbar-inset-bottom: root.songs ? 100px : 0px;
+            horizontal-scrollbar-inset-bottom: root.songs ? 83px : 0px;
+            for i in root.rows.length + root.footer-rows: track := Rectangle {
+                private property <MusicRow> track-data: i < root.rows.length ? root.rows[i] : { id: "", title: "", detail: "", duration: "", artist: "", album: "" };
+                private property <string> song-id: root.queue ? CloudLibrary.queue-tracks[i] : self.track-data.id;
+                private property <bool> row-hover;
+                private property <bool> pointer-focus;
+                private property <bool> current: root.current-id != "" && track.track-data.id == root.current-id;
+                private property <bool> selected: i < root.rows.length && root.selection-contains(root.selected-ids, track.track-data.id);
+                private property <color> foreground: self.selected ? #ffffff : Ink.text;
+                width: root.table-width; height: root.row-height;
+                cache-rendering-hint: Ink.native-glass;
+                background: self.selected ? Ink.selection : root.queue && self.current ? Ink.selected
+                    : (!root.songs || root.stripes) && mod(i, 2) == 1 ? Ink.surface : transparent;
+                if i < root.rows.length: menu := MusicMenu {
+                    accessible-role: list-item;
+                    accessible-label: track.track-data.title + "，" + track.track-data.detail;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: track.selected;
+                    resource-id: track.song-id;
+                    selection: !root.queue && track.selected && root.selected-ids.length > 1 ? root.selected-ids : [];
+                    queue-row: root.queue; first: i == 0; last: i + 1 == root.rows.length;
+                    can-queue: !root.queue; can-describe: !root.queue;
+                    has-artist: !root.queue && track.track-data.artist != "";
+                    has-album: !root.queue && track.track-data.album != "";
+                    opening => { if !track.selected { root.select-index(i, false, false); } }
+                    play => {root.play-row(track.track-data.id);}
+                    queue(next) => {root.enqueue-row(track.track-data.id,next);}
+                    extra(action) => {
+                        if action == "up" {root.move-up(track.track-data.id);}
+                        if action == "down" {root.move-down(track.track-data.id);}
+                        if action == "remove" {root.remove-entry(track.track-data.id);}
+                        if action == "details" {root.show-details(track.track-data.id);}
+                        if action == "artist" {root.explore("artist",track.track-data.artist);}
+                        if action == "album" {root.explore("album",track.track-data.album);}
+                    }
+                    row-focus := FocusScope {
+                        key-pressed(event) => {
+                            if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                                menu.show({x: 216px, y: 0px}); return accept;
+                            }
+                            if event.modifiers.control && (event.text == "a" || event.text == "A") && !root.queue {
+                                root.selected-ids = root.selection-range(0, root.rows.length - 1);
+                                return accept;
+                            }
+                            if event.text == Key.Space && event.modifiers.control {
+                                root.select-index(root.selected-index, false, true);
+                                return accept;
+                            }
+                            if event.text == Key.Return || event.text == Key.Space {
+                                if !event.repeat && root.selected-index >= 0 && root.selected-index < root.rows.length {
+                                    root.play-row(root.rows[root.selected-index].id);
+                                }
+                                return accept;
+                            }
+                            if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                                root.select-index(clamp(root.selected-index + (event.text == Key.DownArrow ? 1 : -1), 0, root.rows.length - 1), event.modifiers.shift, false);
+                                list.reveal-row(root.selected-index, root.row-height);
+                                return accept;
+                            }
+                            return reject;
+                        }
+                        focus-changed-event => {
+                            if !self.has-focus { track.pointer-focus = false; }
+                            else if !track.pointer-focus {
+                                if track.selected { root.selected-index = i; }
+                                else { root.select-index(i, false, false); }
+                                list.reveal-row(i, root.row-height);
+                            }
+                        }
+                    }
+                    row-touch := TouchArea {
+                        changed has-hover => {track.row-hover = self.has-hover;}
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down {
+                                track.pointer-focus = true;
+                                row-focus.focus();
+                                if event.button == PointerEventButton.left {
+                                    root.select-index(i, event.modifiers.shift, event.modifiers.control);
+                                } else if event.button == PointerEventButton.right {
+                                    menu.show({x: self.mouse-x, y: self.mouse-y});
+                                }
+                            }
+                        }
+                        double-clicked => { root.play-row(track.track-data.id); }
+                    }
+                    function open-options(left: length, top: length) {
+                        menu.show({x: left - menu.absolute-position.x, y: top - menu.absolute-position.y});
+                    }
+                    if root.songs: Rectangle {
+                        play := Pressable {
+                            x: 2px; y: 0px; width: 22px; height: 22px; border-radius: 11px;
+                            context(pos) => {menu.at(pos);}
+                            accessible-label: "播放：" + track.track-data.title;
+                            opacity: track.current || track.row-hover || self.hovered || self.focused ? 1 : 0;
+                            animate opacity {duration: Ink.feedback; easing: ease-out;}
+                            activate => { root.selected-index = i; root.play-row(track.track-data.id); }
+                            changed focused => { if self.focused { root.selected-index = i; list.reveal-row(i, root.row-height); } }
+                            Icon {
+                                glyph: track.current && !play.hovered ? Glyph.volume : Glyph.play;
+                                width: play.held ? 15px : 17px;
+                                ink: track.selected ? #ffffff : Ink.navigation;
+                            }
+                        }
+                        Caption { x: 30px; width: 169px; text: track.track-data.title; color: track.foreground;
+                            Tooltip { text: @markdown("\{track.track-data.title}"); } }
+                        MoreButton {
+                            context(pos) => { menu.at(pos); }
+                            x: 199px; y: 0px; height: 22px;
+                            label: "更多操作：" + track.track-data.title; ink: track.selected ? #ffffff : Ink.navigation;
+                            activate => { menu.open-options(self.absolute-position.x + self.width / 2, track.absolute-position.y); }
+                        }
+                        if root.cloud-icons && track.track-data.id.starts-with("apple-music:"): Icon {
+                            x: 231px; width: 16px; glyph: Glyph.cloud;
+                            ink: track.selected ? #ffffff : Ink.navigation;
+                            opacity: track.row-hover || track.selected ? 1 : 0;
+                            animate opacity {duration: Ink.feedback;}
+                        }
+                        Caption { x: 256px; width: 50px; text: track.track-data.duration; color: track.foreground; horizontal-alignment: right; }
+                        Caption { x: 316px; width: 115px; text: track.track-data.artist; color: track.foreground; }
+                        Caption { x: 441px; width: 225px; text: track.track-data.album; color: track.foreground; }
+                    }
+                    if !root.songs: HorizontalLayout {
+                        padding-left: root.queue ? 8px : 28px; padding-right: 16px; spacing: 12px; cross-axis-alignment: center;
+                        if root.queue: DragArea {
+                            width: 16px; height: 36px; allow-move: true; data: root.drag-item(track.track-data.id);
+                            Caption { text: "⠿"; color: track.selected ? #ffffff : Ink.muted; horizontal-alignment: center; }
+                        }
+                        if root.queue: Rectangle {
+                            width: 20px; height: parent.height;
+                            if track.current: Icon { glyph: Glyph.spectrum; ink: track.selected ? #ffffff : Ink.accent; width: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                            if !track.current: Caption { text: i + 1; color: track.selected ? #ffffff : Ink.muted; horizontal-alignment: center; font-size: 11px; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 0px;
+                            Caption { text: track.track-data.title; color: track.foreground; font-size: 13px; Tooltip { text: @markdown("\{track.track-data.title}"); } }
+                            if !root.wide: Caption { text: track.track-data.detail; color: track.selected ? #ffffffcc : Ink.muted; font-size: 11px; }
+                        }
+                        Action {
+                            opacity: root.queue || self.hovered || self.focused || track.selected ? 1 : 0;
+                            glyph: Glyph.play; label: "播放：" + track.track-data.title; icon-only: true; quiet: true; height: min(24px,root.row-height); icon-size: 12px;
+                            activate => { root.selected-index = i; root.play-row(track.track-data.id); }
+                            changed focused => { if self.focused { root.selected-index = i; list.reveal-row(i, root.row-height); } }
+                        }
+                        MoreButton {
+                            context(pos) => { menu.at(pos); }
+                            opacity: !root.queue || track.row-hover || track.selected || self.hovered || self.focused ? 1 : 0;
+                            animate opacity {duration: Ink.feedback;}
+                            label: "更多操作：" + track.track-data.title; ink: track.selected ? #ffffff : Ink.navigation;
+                            height: min(28px,root.row-height);
+                            activate => {
+                                menu.open-options(self.absolute-position.x + (root.queue ? 0px : self.width / 2),
+                                    root.queue ? self.absolute-position.y + self.height : track.absolute-position.y);
+                            }
+                        }
+                        Caption {text: track.track-data.duration; width: 42px; color: track.foreground; horizontal-alignment: right; font-size: 13px;}
+                        if root.wide: Caption {text: track.track-data.artist; width: root.width * 0.22; color: track.foreground; font-size: 13px;}
+                        if root.wide: Caption {text: track.track-data.album; width: root.width * 0.26; color: track.foreground; font-size: 13px;}
+                    }
+                }
+                if root.queue && i < root.rows.length: DropArea {
+                    can-drop(event) => { return root.accept-drag(event.data) ? DragAction.move : DragAction.none; }
+                    dropped(event) => { root.drop-item(event.data, track.track-data.id); return DragAction.move; }
+                    if self.has-drag: Rectangle { height: 2px; width: parent.width; background: Ink.accent; }
+                }
+            }
+        }
+    }
+}

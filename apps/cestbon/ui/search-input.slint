@@ -1,0 +1,62 @@
+import { Action, GlassPanel, Ink } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+
+// 输入框保持键盘焦点，候选仅接收选择动作，不另开抢焦点窗口。
+export component CatalogSearchInput inherits GlassPanel {
+    in-out property <string> text;
+    in property <string> label;
+    in property <string> placeholder: root.label;
+    out property <bool> focused: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    callback move-selection(int);
+    callback dismiss();
+    callback focus-changed(bool);
+    forward-focus: input;
+    height: 36px;
+    min-width: 120px;
+    corner-radius: 18px;
+    border-width: 0.5px;
+    border-color: Ink.light-theme ? #0000000d : #ffffff1c;
+    drop-shadow-blur: 2px;
+    drop-shadow-offset-y: 0px;
+    drop-shadow-color: #00000008;
+    Rectangle {
+        x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: 21px;
+        border-width: 3px;
+        border-color: Ink.light-theme ? #8da5fa : #32698f;
+        opacity: input.has-focus ? 1 : 0;
+        animate opacity { duration: Ink.feedback; easing: ease-out; }
+    }
+    Icon { x: 12px; y: 11px; width: 14px; glyph: Glyph.search; ink: Ink.muted; }
+    keys := FocusScope {
+        width: root.width; height: root.height;
+        focus-on-click: false;
+        forward-focus: input;
+        capture-key-pressed(event) => {
+            if event.text == Key.DownArrow { root.move-selection(1); return accept; }
+            if event.text == Key.UpArrow { root.move-selection(-1); return accept; }
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+        input := TextInput {
+            x: 34px; width: parent.width - 64px; height: parent.height;
+            text <=> root.text; single-line: true; font-size: 13px; color: Ink.text;
+            vertical-alignment: center; accessible-label: root.label;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(self.text); }
+            changed has-focus => { root.focus-changed(self.has-focus); }
+        }
+    }
+    if root.text == "": Text {
+        x: 34px; width: parent.width - 64px; height: parent.height;
+        text: root.placeholder; color: Ink.muted; font-size: 13px; font-weight: 600; vertical-alignment: center;
+        accessible-role: none;
+    }
+    if root.text != "": Action {
+        x: parent.width - 30px; y: 4px; width: 28px; height: 28px;
+        glyph: Glyph.close; label: "清除搜索"; icon-only: true; quiet: true; icon-size: 11px;
+        activate => { root.text = ""; root.edited(""); input.focus(); }
+    }
+}

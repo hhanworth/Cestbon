@@ -1,0 +1,190 @@
+import { Action, Caption, CoverView, GlassPanel, Ink } from "components.slint";
+import { MusicRow } from "shell-collection.slint";
+import { PlaybackControls, PlayerButton, Rail, VolumeButton } from "shell-player.slint";
+import { SidePanel } from "side-panel.slint";
+import { MotionViewport, MotionPopup } from "motion-components.slint";
+import { Glyph } from "shell-icons.slint";
+
+export component MiniPlayer inherits Rectangle {
+    in property <image> artwork;
+    in property <string> title-text;
+    in property <string> artist-text;
+    in property <string> playback-label;
+    in property <string> entry-id;
+    in property <string> elapsed;
+    in property <string> total;
+    in property <float> progress;
+    in property <float> volume;
+    in property <bool> playing;
+    in property <bool> preparing-audio;
+    in property <bool> can-seek;
+    in property <bool> can-next;
+    in property <bool> can-clear-upcoming;
+    in property <bool> can-previous;
+    in property <string> repeat-label;
+    in property <string> panel-mode;
+    in property <[MusicRow]> queue-rows;
+    in property <[string]> lyric-rows;
+    in property <int> lyric-line: -1;
+    in property <string> lyric-status;
+    in property <[string]> translations;
+    in property <bool> can-select;
+    in property <bool> has-override;
+    in property <bool> can-lyric-seek;
+    in property <bool> reduced-motion;
+    callback expand();
+    callback close();
+    callback show-lyrics();
+    callback show-queue();
+    callback close-panel();
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback stop();
+    callback seek(string, float);
+    callback adjust-volume(float);
+    callback shuffle-upcoming();
+    callback clear-upcoming();
+    callback cycle-repeat();
+    callback play-entry(string);
+    callback remove-entry(string);
+    callback move-up(string);
+    callback move-down(string);
+    callback choose-lyrics();
+    callback clear-lyrics();
+    callback lyric-seek(int);
+    out property <bool> panel-mounted: panel.panel-mounted;
+    preferred-width: 380px;
+    preferred-height: root.panel-mounted ? 600px : 380px;
+    private property <length> cover-size: min(root.width, root.height);
+    private property <length> cover-left: (root.width - root.cover-size) / 2;
+    private property <bool> controls-visible: cover-touch.has-hover || transport.interacting || progress-rail.hovered || progress-rail.previewing || progress-rail.keyboard-focused || tool-expand.hovered || tool-expand.focused || tool-lyrics.hovered || tool-lyrics.focused || tool-queue.hovered || tool-queue.focused || tool-volume.hovered || tool-volume.focused || more-button.hovered || more-button.focused;
+    private property <float> control-opacity: root.controls-visible ? 1 : 0;
+    animate control-opacity { duration: Ink.transit; easing: ease-out; }
+    GlassPanel { material: 2; corner-radius: 20px; }
+    CoverView { x: root.cover-left; y: 0px; width: root.cover-size; border-radius: 10px; cover: root.artwork; }
+    cover-touch := TouchArea { x: root.cover-left; y: 0px; width: root.cover-size; height: root.cover-size; }
+    WindowMoveArea { x: root.cover-left; y: 0px; width: max(0px, root.cover-size - 190px); height: 42px; }
+    Rectangle {
+        x: root.cover-left; y: 0px; width: root.cover-size; height: 60px;
+        opacity: root.control-opacity; border-top-left-radius: 10px; border-top-right-radius: 10px;
+        background: @linear-gradient(180deg, #00000065, #00000000);
+    }
+    Rectangle {
+        opacity: root.control-opacity;
+        x: root.cover-left; y: root.cover-size - 156px; width: root.cover-size; height: 156px;
+        border-bottom-left-radius: 10px; border-bottom-right-radius: 10px;
+        background: @linear-gradient(180deg, #00000000, #000000a8 40%, #000000da);
+    }
+    VerticalLayout {
+        opacity: root.control-opacity;
+        x: root.cover-left + 16px; y: root.cover-size - 132px;
+        width: root.cover-size - 32px;
+        height: 36px;
+        spacing: 1px;
+        Caption { text: root.entry-id == "" ? "怡宝音乐" : root.title-text; color: #ffffff; font-size: 13px; font-weight: 650; }
+        Caption { text: root.preparing-audio || root.artist-text == "" ? root.playback-label : root.artist-text; color: #ffffffb3; font-size: 12px; }
+    }
+    tools := HorizontalLayout {
+        opacity: root.control-opacity;
+        x: root.cover-left + root.cover-size - self.width - 8px; y: 6px;
+        width: 176px; height: 36px; spacing: 1px;
+        tool-expand := PlayerButton { ink: #ffffff; glyph: Glyph.expand; label: "展开播放器"; activate => { root.expand(); } }
+        tool-lyrics := PlayerButton { ink: #ffffff; glyph: Glyph.lyrics; label: root.panel-mode == "lyrics" ? "关闭歌词" : "显示歌词";
+            selected: root.panel-mode == "lyrics"; activate => { root.show-lyrics(); } }
+        tool-queue := PlayerButton { ink: #ffffff; glyph: Glyph.queue; label: root.panel-mode == "queue" ? "关闭待播清单" : "显示待播清单";
+            selected: root.panel-mode == "queue"; activate => { root.show-queue(); } }
+        tool-volume := VolumeButton { ink: #ffffff; volume: root.volume; popup-below: true; adjust-volume(v) => { root.adjust-volume(v); } }
+        more := Rectangle {
+            width: 28px; height: 36px;
+            more-button := PlayerButton {
+                width: parent.width; height: parent.height;
+                ink: #ffffff; glyph: Glyph.more; label: "播放器操作";
+                activate => { menu.show(); }
+            }
+            menu := PopupWindow {
+                x: -more.absolute-position.x; y: -more.absolute-position.y;
+                width: MotionViewport.width; height: MotionViewport.height;
+                close-policy: no-auto-close;
+                forward-focus: first-menu-item;
+                menu-motion := MotionPopup {
+                    anchor-x: more.absolute-position.x; anchor-y: more.absolute-position.y;
+                        content-x: more.width - self.content-width; content-y: more.height + 8px;
+                    content-width: 176px; content-height: 164px;
+                    below: true;
+                    reduced-motion: root.reduced-motion;
+                    dismissed(action) => { menu.close();
+                        more-button.focus();
+                        if action == "stop" { root.stop(); }
+                        if action == "lyrics" { root.show-lyrics(); }
+                        if action == "queue" { root.show-queue(); }
+                        if action == "close" { root.close(); }
+                    }
+                    Rectangle {
+                        VerticalLayout {
+                            padding: 8px; spacing: 2px;
+                            Action { glyph: Glyph.stop; label: "停止播放"; quiet: true; enabled: root.entry-id != "";
+                                activate => { menu-motion.dismiss("stop"); } }
+                            Action { glyph: Glyph.lyrics; label: root.panel-mode == "lyrics" ? "关闭歌词" : "显示歌词"; quiet: true;
+                                activate => { menu-motion.dismiss("lyrics"); } }
+                            Action { glyph: Glyph.queue; label: root.panel-mode == "queue" ? "关闭待播清单" : "显示待播清单"; quiet: true;
+                                activate => { menu-motion.dismiss("queue"); } }
+                            first-menu-item := Action { glyph: Glyph.close; label: "返回资料库"; quiet: true;
+                                activate => { menu-motion.dismiss("close"); } }
+                        }
+                    }
+
+                }
+            }
+        }
+    }
+    progress-rail := Rail {
+        opacity: root.control-opacity;
+        x: root.cover-left + 11px; y: root.cover-size - 91px; width: root.cover-size - 22px;
+        tint: #ffffff; track-color: #ffffff38;
+        entry-id: root.entry-id; value: root.progress; enabled: root.can-seek;
+        accessible-label: "播放进度，" + root.elapsed + " / " + root.total;
+        commit(id, v) => { root.seek(id, v); }
+    }
+    HorizontalLayout {
+        opacity: root.control-opacity;
+        x: root.cover-left + 16px; y: root.cover-size - 69px; height: 14px; width: root.cover-size - 32px;
+        Caption { text: root.elapsed; color: #ffffffb3; font-size: 10px; }
+        Rectangle { horizontal-stretch: 1; }
+        Caption { text: root.total; color: #ffffffb3; font-size: 10px; }
+    }
+    transport := PlaybackControls {
+        opacity: root.control-opacity;
+        x: root.cover-left + 16px; y: root.cover-size - 46px; width: root.cover-size - 32px;
+        ink: #ffffff;
+        spread: true; entry-id: root.entry-id; playing: root.playing;
+        can-next: root.can-next; can-previous: root.can-previous; repeat-label: root.repeat-label;
+        toggle-play => { root.toggle-play(); }
+        previous => { root.previous(); }
+        next => { root.next(); }
+        shuffle-upcoming => { root.shuffle-upcoming(); }
+        cycle-repeat => { root.cycle-repeat(); }
+    }
+    panel := SidePanel {
+        show-panel: root.panel-mode != "";
+        x: 8px; y: root.cover-size + 8px; width: root.width - 16px; height: max(0px, root.height - self.y - 8px);
+        surface: false; show-header: false;
+        panel-mode: root.panel-mode;
+        queue-rows: root.queue-rows; entry-id: root.entry-id; artwork: root.artwork;
+        playing: root.playing;
+        can-clear-upcoming: root.can-clear-upcoming;
+        lyric-rows: root.lyric-rows; lyric-line: root.lyric-line; lyric-status: root.lyric-status;
+        translations: root.translations;
+        can-select: root.can-select; has-override: root.has-override; can-lyric-seek: root.can-lyric-seek;
+        reduced-motion: root.reduced-motion;
+        close-panel => { root.close-panel(); }
+        play-entry(id) => { root.play-entry(id); }
+        remove-entry(id) => { root.remove-entry(id); }
+        move-up(id) => { root.move-up(id); }
+        move-down(id) => { root.move-down(id); }
+        clear-upcoming => { root.clear-upcoming(); }
+        choose-lyrics => { root.choose-lyrics(); }
+        clear-lyrics => { root.clear-lyrics(); }
+        lyric-seek(i) => { root.lyric-seek(i); }
+    }
+}

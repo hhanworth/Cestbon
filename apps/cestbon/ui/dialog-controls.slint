@@ -1,0 +1,127 @@
+import { Caption, Ink, Pressable } from "components.slint";
+import { ScrollView } from "scrolling.slint";
+
+export component DialogSurface inherits Rectangle {
+    border-radius: 18px;
+    background: Ink.light-theme ? #fdfdfc : #2d2d2f;
+    border-width: 0.75px;
+    border-color: Ink.light-theme ? #00000028 : #ffffff35;
+    drop-shadow-color: #00000055;
+    drop-shadow-offset-y: 14px;
+    drop-shadow-blur: 36px;
+    TouchArea { scroll-event => { return accept; } }
+    @children
+}
+
+export component DialogButton inherits Pressable {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> link;
+    accessible-label: root.label;
+    height: 25px;
+    min-width: max(root.link ? 0px : 50px, caption.preferred-width + (root.link ? 6px : 24px));
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    opacity: root.enabled ? 1 : 0.48;
+    border-color: root.focused ? Ink.navigation.with-alpha(0.7) : transparent;
+    background: root.link ? transparent : root.primary ? (root.held ? #0055ba : root.hovered ? #1383ff : #0675ef)
+        : Ink.text.with-alpha(root.held ? 0.18 : root.hovered ? 0.12 : 0.075);
+    animate background { duration: Ink.feedback; }
+    caption := Caption {
+        text: root.label; horizontal-alignment: center; accessible-role: none;
+        font-size: root.link ? 12px : 13px;
+        color: root.link ? (root.held ? Ink.selection : Ink.navigation) : root.primary ? white : Ink.text;
+        font-weight: root.primary ? 550 : 450;
+    }
+}
+
+export component Checkmark inherits Path {
+    in property <color> ink: white;
+    width: 14px; height: 14px; viewbox-width: 14; viewbox-height: 14;
+    stroke: root.ink; stroke-width: 2px; stroke-line-cap: round; stroke-line-join: round;
+    commands: "M2.7 7.4l3.1 3.5L11.6 3";
+}
+
+export component PreferenceMenu inherits FocusScope {
+    in property <[string]> choices;
+    in property <[string]> descriptions: root.choices;
+    in property <int> selected;
+    callback select(int);
+    private property <int> position: root.selected;
+    changed selected => { root.position = root.selected; }
+    changed choices => { root.position = root.selected; }
+    height: 25px;
+    accessible-role: combobox;
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    private property <bool> expanded;
+    accessible-expanded: root.expanded;
+    accessible-value: root.choices[root.position];
+    accessible-action-expand => { root.open(); }
+    opacity: root.enabled ? 1 : 0.5;
+    function open() {
+        if root.enabled && root.choices.length > 0 { root.focus(); popup.show(); }
+    }
+    function choose(index: int) {
+        if root.enabled && index >= 0 && index < root.choices.length && index != root.position {
+            root.position = index;
+            root.select(index);
+        }
+    }
+    function arrow(event: KeyEvent) -> EventResult {
+        if event.text == Key.UpArrow { root.choose(root.position - 1); return accept; }
+        if event.text == Key.DownArrow { root.choose(root.position + 1); return accept; }
+        return reject;
+    }
+    key-pressed(event) => {
+        if event.text == Key.Return || event.text == Key.Space { root.open(); return accept; }
+        return root.arrow(event);
+    }
+    Rectangle {
+        background: Ink.text.with-alpha(touch.pressed ? 0.16 : touch.has-hover ? 0.11 : 0.075);
+        border-radius: 6px; border-width: 1px;
+        border-color: root.has-focus ? Ink.navigation.with-alpha(0.65) : transparent;
+        Caption {
+            x: 10px; width: parent.width - 34px; text: root.descriptions[root.position];
+            color: Ink.text; accessible-role: none;
+        }
+        Path {
+            x: parent.width - 18px; y: 6px; width: 9px; height: 13px;
+            viewbox-width: 10; viewbox-height: 14;
+            stroke: Ink.text; stroke-width: 1.55px; stroke-line-cap: round; stroke-line-join: round;
+            commands: "M2 5L5 2L8 5M2 9L5 12L8 9";
+        }
+        touch := TouchArea { enabled: root.enabled; clicked => { root.open(); } }
+    }
+    popup := PopupWindow {
+        x: -6px; y: -5px - min(root.position, 5) * 26px;
+        width: max(128px, root.width + 24px); height: min(6,root.choices.length) * 26px + 10px;
+        close-policy: close-on-click-outside;
+        forward-focus: popup-focus;
+        popup-focus := FocusScope {
+            focus-changed-event => { root.expanded = self.has-focus; }
+            key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.Return || event.text == Key.Space || event.text == Key.Tab {
+                    popup.close(); root.focus(); return accept;
+                }
+                return root.arrow(event);
+            }
+            Rectangle {
+                border-radius: 11px; border-width: 1px; border-color: Ink.line;
+                background: Ink.light-theme ? #f8f8f9 : #414143;
+                ScrollView {
+                    x: 5px; y: 5px; width: parent.width - 10px; height: parent.height - 10px;
+                    content-height: root.choices.length * 26px; content-width: self.width;
+                    content-y: -max(0, root.position - 5) * 26px;
+                    for item[i] in root.descriptions: Rectangle {
+                        y: i * 26px; height: 26px; border-radius: 6px;
+                        background: hit.has-hover ? #0879f6 : transparent;
+                        if i == root.position: Checkmark { x: 5px; y: 6px; ink: hit.has-hover ? white : Ink.text; }
+                        Caption { x: 23px; width: parent.width - 34px; text: item; color: hit.has-hover ? white : Ink.text; }
+                        hit := TouchArea { clicked => { root.choose(i); popup.close(); root.focus(); } }
+                    }
+                }
+            }
+        }
+    }
+}

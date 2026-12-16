@@ -1,0 +1,339 @@
+import { Ink, Pressable } from "components.slint";
+import { PlayerButton } from "shell-player.slint";
+import { Glyph } from "shell-icons.slint";
+import { ScrollView } from "scrolling.slint";
+
+export struct LyricRun { text: string, start-ms: float, end-ms: float }
+export struct LyricCue { start-ms: float, gap-ms: float, runs: [LyricRun] }
+
+// 三种播放器共用播放快照；滚动、悬停和临时定位属于各自的视口。
+export global LyricTiming {
+    in-out property <[LyricCue]> cues;
+    in-out property <float> position-ms;
+    in-out property <int> gap-index: -1;
+    in-out property <string> credits;
+    in-out property <bool> continuous;
+}
+
+component LyricText inherits Text {
+    in property <length> size;
+    in property <length> leading;
+    font-family: "Noto Sans CJK SC";
+    font-size: root.size; font-weight: 700;
+    line-height-factor: root.leading / max(1px, self.font-metrics.ascent - self.font-metrics.descent);
+    vertical-alignment: center; wrap: word-wrap;
+    accessible-role: none;
+}
+
+component Verse inherits Rectangle {
+    in property <string> text;
+    in property <[LyricRun]> runs;
+    in property <length> size;
+    in property <length> leading;
+    in property <color> ink;
+    in property <color> resting;
+    in property <bool> singing;
+    in property <float> clock-ms;
+    in property <bool> reduced-motion;
+    height: root.runs.length > 0 ? words.preferred-height : max(root.leading, plain.preferred-height);
+    plain := LyricText {
+        visible: root.runs.length == 0;
+        width: root.width; height: root.height;
+        size: root.size; leading: root.leading;
+        text: root.text; color: root.resting;
+    }
+    // 只裁切当前音节的前景，不改变任何字的占位或断行。
+    words := FlexboxLayout {
+        width: root.width; height: self.preferred-height;
+        alignment: start; cross-axis-line-alignment: start;
+        spacing: 0px; padding: 0px;
+        for run in root.runs: syllable := Rectangle {
+            width: run.text == "\n" ? root.width : min(root.width, base.preferred-width);
+            height: run.text == "\n" ? 0px : max(root.leading, base.preferred-height);
+            private property <float> fill: !root.singing || root.clock-ms < run.start-ms ? 0
+                : root.clock-ms >= run.end-ms ? 1 : (root.clock-ms - run.start-ms) / max(1, run.end-ms - run.start-ms);
+            private property <length> lift: root.reduced-motion ? 0px : root.size * 0.075 * min(1, self.fill * 2);
+            private property <float> feather: min(0.18, root.size * 0.18 / max(1px, self.width));
+            // 延音的柔光单独成层，不能把已唱过的相邻字一起模糊。
+            if Ink.native-glass && !Ink.reduced-transparency && !root.reduced-motion && run.end-ms - run.start-ms >= 700
+                && syllable.fill > 0 && syllable.fill < 1: Rectangle {
+                x: -8px; y: -syllable.lift - 8px;
+                width: syllable.width + 16px; height: syllable.height + 16px;
+                opacity: 0.46 * sin(180deg * syllable.fill);
+                LyricText {
+                    x: 8px; y: 8px; width: syllable.width; height: syllable.height;
+                    size: root.size; leading: root.leading; text: run.text; color: root.ink;
+                }
+                Rectangle { backdrop-blur: 3px; }
+            }
+            base := LyricText {
+                y: -syllable.lift; width: syllable.width; height: syllable.height;
+                size: root.size; leading: root.leading;
+                text: run.text;
+                color: syllable.fill >= 1 ? root.ink : syllable.fill <= 0 || !Ink.native-glass ? root.resting
+                    : @linear-gradient(90deg, root.ink max(0, syllable.fill - syllable.feather) * 100%,
+                        root.resting min(1, syllable.fill + syllable.feather) * 100%);
+            }
+            if !Ink.native-glass && syllable.fill > 0 && syllable.fill < 1: Rectangle {
+                y: -syllable.lift; width: syllable.width * syllable.fill; height: syllable.height; clip: true;
+                LyricText {
+                    width: syllable.width; height: syllable.height;
+                    size: root.size; leading: root.leading;
+                    text: run.text; color: root.ink;
+                }
+            }
+        }
+    }
+}
+
+component Countdown inherits Rectangle {
+    in property <color> ink;
+    in property <float> remaining;
+    in property <float> duration-ms;
+    in property <bool> reduced-motion;
+    in property <length> size;
+    private property <float> progress: 1 - self.remaining / max(1, self.duration-ms);
+    private property <float> breath: root.reduced-motion ? 0 : cos(360deg * self.remaining / 1800);
+    opacity: clamp(self.remaining / 350, 0, 1) * clamp(self.progress * 12, 0, 1);
+    for i in 3: Rectangle {
+        private property <float> level: clamp((root.progress * 3 - i) * 2.2, 0, 1);
+        width: root.size * (0.51 + 0.065 * root.breath);
+        height: self.width; border-radius: self.width / 2;
+        x: root.size * (0.18 + i * 0.9) - self.width / 2; y: (root.height - self.height) / 2;
+        background: root.ink.with-alpha(0.15 + 0.85 * self.level);
+    }
+}
+
+export component LyricsPane inherits Rectangle {
+    in property <[string]> rows;
+    in property <[string]> translations;
+    in property <string> entry-id;
+    in property <int> line: -1;
+    in property <string> status;
+    in property <bool> can-select;
+    in property <bool> has-override;
+    in property <bool> can-seek;
+    in property <bool> playing;
+    in property <bool> compact: true;
+    in property <bool> immersive;
+    in property <length> center-y;
+    in property <bool> reduced-motion;
+    callback choose-lyrics();
+    callback clear-lyrics();
+    callback lyric-seek(int);
+
+    private property <bool> waiting: !root.immersive && root.rows.length == 0 && (root.status == "" || root.status.starts-with("正在"));
+    private property <color> text-ink: root.immersive ? #ffffff : Ink.text;
+    private property <color> secondary-ink: root.text-ink.with-alpha(root.immersive ? 0.6 : 0.48);
+    private property <length> verse-size: root.compact ? 23px : clamp(root.width * 0.075, 28px, 36px);
+    private property <length> leading: root.compact ? 28px : root.verse-size * 1.25;
+    private property <length> row-padding: root.compact ? 12px : 15px;
+    private property <length> spacing: root.compact ? 12px : 20px;
+    private property <length> pitch: root.leading + 2 * root.row-padding + root.spacing;
+    private property <length> bottom-fade: root.immersive || root.browsing ? 115px : body.height * 0.52;
+    private property <length> inset: root.immersive ? max(0px, root.center-y - (root.pitch - root.spacing) / 2) : 56px;
+    private property <bool> timed: LyricTiming.cues.length > 0 || root.can-seek || root.line >= 0;
+    // 快照之间只补一帧采样间隔，暂停、定位和缓冲停止时不另跑计时器。
+    private property <bool> interpolate: root.playing && LyricTiming.continuous && !root.reduced-motion;
+    private property <float> clock-ms: LyricTiming.position-ms + (root.interpolate ? 100 : 0);
+    animate clock-ms { enabled: root.interpolate; duration: 100ms; easing: linear; }
+    private property <bool> following: true;
+    private property <int> pending: -1;
+    private property <int> active: root.pending >= 0 ? root.pending : root.line >= 0 && root.line < root.rows.length ? root.line : -1;
+    private property <int> gap: root.active >= 0 ? -1 : LyricTiming.gap-index;
+    private property <int> browsing-gap: -1;
+    private property <int> target: root.active >= 0 ? root.active : root.gap;
+    private property <bool> browsing: !root.following && root.timed;
+    resume := Timer { interval: 6000ms; running: root.browsing; triggered => { root.following = true; } }
+    confirm := Timer { interval: 600ms; running: root.pending >= 0; triggered => { root.pending = -1; } }
+    changed line => { if root.line == root.pending { root.pending = -1; } }
+    function reset() {
+        root.pending = -1; root.following = true;
+    }
+    changed entry-id => { root.reset(); }
+    changed rows => { root.reset(); }
+    function seek(index: int) {
+        if !root.can-seek { return; }
+        root.pending = index == root.line ? -1 : index;
+        root.following = true;
+        if root.pending >= 0 { confirm.restart(); }
+        root.lyric-seek(index);
+    }
+    toolbar := HorizontalLayout {
+        x: 12px; width: max(0px, root.width - 24px);
+        height: !root.waiting && root.rows.length == 0 && (root.can-select || root.has-override) ? 30px : 0px;
+        spacing: 4px;
+        if root.can-select && !root.waiting && root.rows.length == 0: PlayerButton {
+            glyph: Glyph.folder; label: "选择歌词文件"; ink: root.text-ink;
+            width: 28px; height: 28px; icon-size: 16px;
+            activate => { root.choose-lyrics(); }
+        }
+        if root.has-override && !root.waiting && root.rows.length == 0: PlayerButton {
+            glyph: Glyph.refresh; label: "恢复自动选择歌词"; ink: root.text-ink;
+            width: 28px; height: 28px; icon-size: 16px;
+            activate => { root.clear-lyrics(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    body := TouchArea {
+        y: toolbar.height; width: root.width; height: max(0px, root.height - self.y);
+        if root.rows.length > 0: list := ScrollView {
+            width: parent.width; height: parent.height;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: always-on;
+            subdued-scrollbars: !root.immersive;
+            scrollbar-ink: root.text-ink;
+            vertical-scrollbar-inset-top: root.immersive ? 16px : 0px;
+            vertical-scrollbar-inset-bottom: root.immersive ? 46px : 0px;
+            accessible-role: AccessibleRole.list; accessible-label: "歌词";
+            content-width: self.visible-width; content-height: verses.preferred-height;
+            private property <bool> ready;
+            private property <int> focus-index: -1;
+            private property <length> previous-y;
+            private property <bool> moving-up;
+            private property <[string]> lines: root.rows;
+            private property <string> current-entry: root.entry-id;
+            function reset-scroll() {
+                self.ready = false;
+                if root.target < 0 { self.content-y = 0px; self.focus-index = -1; }
+            }
+            Timer { interval: 1ms; running: !list.ready; triggered => { list.ready = true; } }
+            changed lines => { self.reset-scroll(); }
+            changed current-entry => { self.reset-scroll(); }
+            scrolled => {
+                if root.following { root.browsing-gap = root.gap; }
+                if root.timed { root.following = false; resume.restart(); }
+            }
+            function follow(index: int, position: length) {
+                // 尾部留白足以定位最后一行，首次排版时 content-height 尚不包含后续行。
+                let y = min(0px, position);
+                self.focus-index = index;
+                if self.content-y != y {
+                    self.previous-y = self.content-y;
+                    self.moving-up = y < self.previous-y;
+                    self.content-y = y;
+                }
+            }
+            verses := VerticalLayout {
+                width: list.visible-width; height: self.preferred-height;
+                padding-top: root.inset;
+                padding-bottom: !root.timed ? 24px : max(0px, list.height - root.inset - root.pitch);
+                spacing: 0px;
+                for line[i] in list.lines: slot := Rectangle {
+                    private property <bool> has-cue: i < LyricTiming.cues.length;
+                    private property <bool> counting: i == (root.browsing ? root.browsing-gap : root.gap) && self.has-cue;
+                    private property <length> gap-height: self.counting ? (root.compact ? 76px : root.pitch) : 0px;
+                    private property <bool> tracked: i == root.target && root.following;
+                    private property <length> anchor: !root.immersive || self.counting ? root.inset : root.center-y - row.height / 2;
+                    private property <length> destination: self.anchor - self.y;
+                    function align() { if self.tracked { list.follow(i, self.destination); } }
+                    init => { self.align(); }
+                    changed tracked => { self.align(); }
+                    changed destination => { self.align(); }
+                    changed counting => { self.align(); }
+                    // 布局给出实际换行高度。内容坐标直接定位，各行连同命中区域依次追上视口。
+                    private property <length> natural-y: self.y + list.content-y;
+                    private property <length> offset: self.natural-y + self.gap-height;
+                    private property <length> shift: !root.following || root.reduced-motion ? 0px : self.offset - self.natural-y - self.gap-height;
+                    animate offset {
+                        enabled: list.ready && root.following && !root.reduced-motion;
+                        delay: 36ms * clamp((slot.y + list.previous-y - root.inset) / root.pitch * (list.moving-up ? 1 : -1), 0, 6);
+                        duration: 520ms; easing: cubic-bezier(0.25, 0.06, 0.18, 1);
+                    }
+                    width: list.visible-width;
+                    height: row.height + self.gap-height + (row.height > 0px ? root.spacing : 0px) + credit.height;
+                    if slot.counting: Countdown {
+                        x: 20px; y: root.compact ? -4px : -root.spacing / 2;
+                        height: slot.gap-height; width: root.verse-size * 3; size: root.verse-size;
+                        ink: root.text-ink; reduced-motion: root.reduced-motion;
+                        remaining: LyricTiming.cues[i].start-ms - root.clock-ms;
+                        duration-ms: LyricTiming.cues[i].gap-ms;
+                    }
+                    row := Pressable {
+                        x: 0px; y: slot.gap-height + slot.shift;
+                        width: max(1px, slot.width - 15px);
+                        height: line == "" && root.timed ? 0px : 2 * root.row-padding + verse.height + subtitle.height;
+                        visible: self.height > 0px && self.top < list.height && self.top + self.height > 0px;
+                        enabled: root.can-seek && line != "";
+                        accessible-label: (self.current ? "当前行：" : "") + line;
+                        accessible-item-selected: self.current;
+                        border-radius: 8px;
+                        activate => { root.seek(i); }
+                        private property <bool> current: i == root.active;
+                        private property <length> top: slot.natural-y + self.y;
+                        private property <length> middle: self.top + self.height / 2;
+                        private property <float> edge: clamp(min((self.top + self.height - root.row-padding - root.leading / 2) / (root.immersive ? 155px : 75px),
+                            (list.height - self.middle) / max(1px, root.immersive && self.hot ? 62px : root.bottom-fade)), 0, 1);
+                        // 指针静止时也按行的实时位置命中，避免滚动后高亮跟着旧行走。
+                        private property <bool> hot: self.enabled && body.has-hover && body.mouse-x >= 0px && body.mouse-x < self.width
+                            && abs(body.mouse-y - self.middle) < self.height / 2 && abs(slot.shift) < 10px;
+                        private property <float> emphasis: self.held ? 0.5 : self.hot || self.focused || !root.timed ? 1 : self.current
+                            ? (verse.runs.length > 0 ? 0.24 : 1) : 0;
+                        animate emphasis { duration: root.reduced-motion ? 0ms : row.hot || row.held ? 55ms : 160ms; easing: ease-out; }
+                        private property <color> ink: root.text-ink.with-alpha((root.immersive ? 1 : 0.94) * self.edge);
+                        private property <float> dim: root.immersive ? 0.63 : 0.50;
+                        private property <float> blur: !root.immersive || !root.timed || root.browsing || self.current || self.hot || self.focused ? 0
+                            : min(4.5, 1.05 + abs(i - list.focus-index + (root.gap >= 0 ? 1 : 0)) * 0.92);
+                        animate blur { duration: root.reduced-motion ? 0ms : row.hot ? 55ms : 160ms; easing: ease-out; }
+                        verse := Verse {
+                            x: 20px; y: root.row-padding;
+                            width: max(1px, row.width - self.x - (root.compact ? 8px : 15px));
+                            text: line; size: root.verse-size; leading: root.leading;
+                            runs: slot.has-cue ? LyricTiming.cues[i].runs : [];
+                            singing: row.current && root.pending < 0;
+                            clock-ms: self.singing ? root.clock-ms : 0; reduced-motion: root.reduced-motion;
+                            ink: row.ink; resting: row.ink.transparentize((1 - row.dim) * (1 - row.emphasis));
+                        }
+                        subtitle := Text {
+                            text: i < root.translations.length ? root.translations[i] : "";
+                            x: verse.x; y: verse.y + verse.height + 4px; width: verse.width;
+                            height: self.text == "" ? 0px : self.preferred-height + 4px;
+                            font-size: root.compact ? 13px : 18px; font-weight: 600;
+                            color: row.current || row.hot ? row.ink : verse.resting;
+                            wrap: word-wrap; accessible-role: none;
+                        }
+                        if row.blur > 0.05 && !Ink.reduced-transparency: Rectangle {
+                            x: verse.x - 12px; y: verse.y - 12px;
+                            width: verse.width + 24px; height: verse.height + subtitle.height + 24px;
+                            backdrop-blur: row.blur * 1px;
+                        }
+                    }
+                    credit := Text {
+                        text: i == root.rows.length - 1 && LyricTiming.credits != "" ? "创作者：" + LyricTiming.credits : "";
+                        visible: self.text != "";
+                        x: 20px; y: row.y + row.height + root.spacing;
+                        width: max(1px, slot.width - 40px); height: self.visible ? self.preferred-height + 8px : 0px;
+                        font-size: root.compact ? 12px : 16px; font-weight: 500;
+                        color: root.secondary-ink; wrap: word-wrap;
+                        opacity: clamp((list.height - slot.natural-y - self.y) / max(1px, root.bottom-fade), 0, 1);
+                    }
+                }
+            }
+        }
+        if root.rows.length == 0 && !root.waiting: VerticalLayout {
+            padding: 22px;
+            alignment: center;
+            spacing: 9px;
+            Text {
+                text: root.status.starts-with("正在") ? "正在加载…" : "无可用歌词";
+                color: root.text-ink;
+                font-size: 15px; font-weight: 650;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.status.starts-with("正在") ? "" : root.status == "" ? "" : root.status;
+                color: root.secondary-ink;
+                font-size: 12px; wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    if root.browsing && root.target >= 0: PlayerButton {
+        x: root.width - 40px; y: root.height - 40px;
+        glyph: Glyph.motion; label: "恢复歌词自动跟随"; ink: root.text-ink;
+        width: 30px; height: 30px; icon-size: 16px;
+        opacity: self.hovered || self.focused ? 1 : 0.4;
+        animate opacity { duration: Ink.feedback; }
+        activate => { root.following = true; }
+    }
+}

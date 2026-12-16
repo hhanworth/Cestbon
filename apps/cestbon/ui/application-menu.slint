@@ -1,0 +1,194 @@
+import { CloudLibrary } from "cloud-library.slint";
+import { PlaybackModes } from "shell-player.slint";
+import { Action, Ink } from "components.slint";
+import { Glyph } from "shell-icons.slint";
+import { SoftwareUpdate } from "software-update.slint";
+
+// 主窗入口。状态由宿主快照提供；所有业务操作经 action 交给宿主。
+export component ApplicationMenu inherits ContextMenuArea {
+    width: 36px;
+    height: 34px;
+    forward-focus: button;
+    callback action(string);
+    in property <string> page-id;
+    in property <string> current-id;
+    in property <bool> playing;
+    in property <bool> preparing-audio;
+    in property <bool> can-next;
+    in property <bool> can-previous;
+    in property <int> queue-count;
+    in property <float> volume: 1;
+    in property <string> repeat-label: "顺序播放";
+    in property <bool> storage-available;
+    in property <bool> import-active;
+    in property <bool> signed-in;
+    in property <bool> connecting;
+    in property <bool> account-restoring;
+    in property <bool> cloud-loading;
+    in property <bool> can-choose-lyrics;
+    in property <bool> lyrics-override;
+
+    in property <bool> reduced-motion;
+    in property <bool> light-theme;
+    in property <bool> show-translations;
+    in property <bool> lyrics-visible;
+    in property <bool> queue-visible;
+    in property <bool> fullscreen;
+    // 这些局部操作须由主窗提供实现后开启。
+    in property <bool> can-choose-library;
+    in property <bool> can-rescan;
+    in property <bool> can-focus-search;
+    in property <bool> can-toggle-panels;
+    in property <bool> can-toggle-fullscreen;
+    in property <bool> can-minimize;
+    in property <bool> can-show-about;
+    in property <bool> can-show-shortcuts;
+    in property <bool> can-select-all;
+    in property <bool> can-play-selection;
+    in property <bool> can-enqueue-selection;
+    in property <bool> can-show-selection-album;
+    in property <bool> can-show-selection-artist;
+    in property <bool> can-show-selection-details;
+    in property <bool> can-clear-upcoming;
+    in property <bool> can-clear-history;
+    in property <string> selection-unavailable-reason: "请先选择可用曲目";
+
+    public function open() { root.show({ x: 0px, y: root.height }); }
+    public function dismiss() { root.close(); }
+
+    button := Action {
+        width: root.width; height: root.height;
+        label: "应用菜单"; glyph: Glyph.more; icon-only: true; quiet: true;
+        opacity: self.hovered || self.focused || self.held ? 1 : 0;
+        animate opacity { duration: Ink.feedback; easing: ease-out; }
+        enabled: root.enabled;
+        activate => { root.open(); }
+    }
+    Menu {
+        Menu {
+            title: "cestbon";
+            MenuItem { title: "关于 cestbon"; enabled: root.can-show-about; activated => { root.action("about"); } }
+            MenuItem { title: SoftwareUpdate.entry; activated => { SoftwareUpdate.open(); } }
+            MenuItem { title: "设置…"; activated => { root.action("navigate:settings"); } }
+            MenuSeparator {}
+            MenuItem { title: "退出 cestbon"; activated => { root.action("quit"); } }
+        }
+        Menu {
+            title: "文件";
+            MenuItem { title: "打开音频文件…"; activated => { root.action("choose-file"); } }
+            MenuItem { title: root.can-choose-library ? "添加音乐目录…" : "添加音乐目录（当前不可用）"; enabled: root.can-choose-library; activated => { root.action("choose-library"); } }
+            Menu {
+                title: "资料库";
+                MenuItem { title: !root.can-rescan ? "重新扫描（当前不可用）" : root.storage-available ? "重新扫描本地资料库" : "重新扫描（本地存储不可用）"; enabled: root.can-rescan && root.storage-available; activated => { root.action("rescan"); } }
+                MenuItem { title: root.account-restoring ? "同步云端资料库（正在恢复会话）" : root.import-active ? "同步中…" : root.signed-in ? "同步云端资料库" : "同步云端资料库（请先登录）"; enabled: root.signed-in && !root.import-active && !root.account-restoring; activated => { root.action("sync-library"); } }
+            }
+            MenuSeparator {}
+            MenuItem { title: root.signed-in ? "新建播放列表…" : "新建播放列表（请先登录）"; enabled: CloudLibrary.available; activated => { CloudLibrary.start("new", []); } }
+            MenuItem { title: root.queue-count > 0 && !CloudLibrary.queue-supported ? "保存队列（包含本地文件）" : "将队列存为播放列表…"; enabled: CloudLibrary.available && CloudLibrary.queue-supported; activated => { CloudLibrary.start("new", CloudLibrary.queue-tracks); } }
+            MenuItem { title: "打开网络流（尚未支持）"; enabled: false; }
+            MenuItem { title: "导入或导出播放列表（尚未支持）"; enabled: false; }
+        }
+        Menu {
+            title: "编辑";
+            MenuItem { title: root.can-focus-search ? "搜索…" : "搜索（当前视图不可用）"; enabled: root.can-focus-search; activated => { root.action("focus-search"); } }
+            MenuSeparator {}
+            MenuItem { title: "撤销（请使用输入框菜单）"; enabled: false; }
+            MenuItem { title: "重做（请使用输入框菜单）"; enabled: false; }
+            MenuItem { title: "剪切、复制、粘贴（请使用输入框菜单）"; enabled: false; }
+            MenuItem { title: root.can-select-all ? "全选曲目" : "全选曲目（当前列表没有可选曲目）"; enabled: root.can-select-all; activated => { root.action("selection-all"); } }
+            MenuItem { title: root.can-clear-history ? "清除最近播放记录" : "清除最近播放记录（没有可清除记录）"; enabled: root.can-clear-history; activated => { root.action("clear-history"); } }
+        }
+        Menu {
+            title: "歌曲";
+            MenuItem { title: root.can-show-selection-details ? "所选曲目简介…" : "曲目简介（请先选择曲目）"; enabled: root.can-show-selection-details; activated => { root.action("selection-details"); } }
+            MenuItem { title: root.can-play-selection ? "播放所选曲目" : "播放所选曲目（" + root.selection-unavailable-reason + "）"; enabled: root.can-play-selection; activated => { root.action("selection-play"); } }
+            MenuItem { title: root.can-enqueue-selection ? "下一首播放" : "下一首播放（" + root.selection-unavailable-reason + "）"; enabled: root.can-enqueue-selection; activated => { root.action("selection-next"); } }
+            MenuItem { title: root.can-enqueue-selection ? "添加到队列末尾" : "添加到队列（" + root.selection-unavailable-reason + "）"; enabled: root.can-enqueue-selection; activated => { root.action("selection-enqueue"); } }
+            Menu {
+                title: "显示";
+                MenuItem { title: root.can-show-selection-album ? "所选曲目的专辑" : "专辑（缺少可定位的专辑）"; enabled: root.can-show-selection-album; activated => { root.action("selection-album"); } }
+                MenuItem { title: root.can-show-selection-artist ? "所选曲目的艺人" : "艺人（缺少可定位的艺人）"; enabled: root.can-show-selection-artist; activated => { root.action("selection-artist"); } }
+                MenuItem { title: root.current-id != "" ? "正在播放" : "正在播放（尚无当前曲目）"; enabled: root.current-id != ""; activated => { root.action("navigate:now"); } }
+            }
+            Menu {
+                title: "当前曲目歌词";
+                MenuItem { title: root.can-choose-lyrics ? "选择本地歌词…" : "选择本地歌词（当前曲目不适用）"; enabled: root.can-choose-lyrics; activated => { root.action("choose-lyrics"); } }
+                MenuItem { title: root.lyrics-override ? "清除手动歌词" : "清除手动歌词（尚未指定）"; enabled: root.lyrics-override; activated => { root.action("clear-lyrics"); } }
+            }
+            MenuSeparator {}
+            MenuItem { title: "下载（离线订阅下载尚未支持）"; enabled: false; }
+        }
+        Menu {
+            title: "显示";
+            Menu {
+                title: "前往";
+                MenuItem { title: "主页"; checked: root.page-id == "home"; activated => { root.action("navigate:home"); } }
+                MenuItem { title: "搜索"; checked: root.page-id == "apple"; activated => { root.action("navigate:apple"); } }
+                MenuItem { title: "新发现"; checked: root.page-id == "discover"; activated => { root.action("navigate:discover"); } }
+                MenuItem { title: "广播"; checked: root.page-id == "radio"; activated => { root.action("navigate:radio"); } }
+                MenuItem { title: "歌曲"; checked: root.page-id == "library"; activated => { root.action("navigate:library"); } }
+                MenuItem { title: "专辑"; checked: root.page-id == "local-albums"; activated => { root.action("navigate:local-albums"); } }
+                MenuItem { title: "艺人"; checked: root.page-id == "local-artists"; activated => { root.action("navigate:local-artists"); } }
+                MenuItem { title: "歌单"; checked: root.page-id == "saved"; activated => { root.action("navigate:saved"); } }
+                MenuItem { title: "最近添加"; checked: root.page-id == "recent-added"; activated => { root.action("navigate:recent-added"); } }
+                MenuItem { title: "最近播放"; checked: root.page-id == "recent"; activated => { root.action("navigate:recent"); } }
+            }
+            MenuItem { title: root.can-toggle-panels ? "歌词侧栏" : "歌词侧栏（当前视图不可用）"; enabled: root.can-toggle-panels; checked: root.lyrics-visible; activated => { root.action("toggle-lyrics"); } }
+            MenuItem { title: root.can-toggle-panels ? "队列侧栏" : "队列侧栏（当前视图不可用）"; enabled: root.can-toggle-panels; checked: root.queue-visible; activated => { root.action("toggle-queue"); } }
+            MenuItem { title: "待播清单页面"; checked: root.page-id == "queue"; activated => { root.action("navigate:queue"); } }
+            MenuSeparator {}
+            // checked 只读快照；不在菜单内先切换，避免业务拒绝后留下错误勾选。
+            MenuItem { title: "浅色外观"; checked: root.light-theme; activated => { root.action("toggle-theme"); } }
+            MenuItem { title: "显示歌词翻译"; checked: root.show-translations; activated => { root.action("toggle-translations"); } }
+            MenuItem { title: "减少动态效果"; checked: root.reduced-motion; activated => { root.action("toggle-reduced-motion"); } }
+        }
+        Menu {
+            title: "控制";
+            MenuItem { title: root.playing ? "暂停" : root.preparing-audio ? "准备音频中…" : (root.current-id != "" || root.queue-count > 0) ? "播放" : "播放（队列为空）"; enabled: root.playing || (!root.preparing-audio && (root.current-id != "" || root.queue-count > 0)); activated => { root.action(root.playing ? "pause" : "play-current"); } }
+            MenuItem { title: root.current-id != "" ? "停止" : "停止（尚无当前曲目）"; enabled: root.current-id != ""; activated => { root.action("stop"); } }
+            MenuItem { title: root.can-next ? "下一首" : "下一首（没有后续曲目）"; enabled: root.can-next; activated => { root.action("next"); } }
+            MenuItem { title: root.can-previous ? "上一首" : "上一首（没有上一首）"; enabled: root.can-previous; activated => { root.action("previous"); } }
+            MenuSeparator {}
+            MenuItem { title: "随机播放"; checked: PlaybackModes.shuffled; enabled: root.queue-count > 0 && PlaybackModes.station == ""; activated => { root.action("shuffle-upcoming"); } }
+            MenuItem { title: root.can-clear-upcoming ? "清空待播曲目" : "清空待播曲目（没有可清空项目）"; enabled: root.can-clear-upcoming; activated => { root.action("clear-upcoming"); } }
+            Menu {
+                title: "重复播放";
+                for mode[i] in ["顺序播放", "列表循环", "单曲循环"]: MenuItem {
+                    title: mode; checked: root.repeat-label == mode; enabled: root.current-id != "";
+                    activated => { PlaybackModes.set-repeat(i); }
+                }
+            }
+            MenuItem { title: "自动播放"; checked: PlaybackModes.autoplay; activated => { PlaybackModes.toggle-autoplay(); } }
+            MenuItem { title: "自动过渡"; checked: PlaybackModes.auto-mix; activated => { PlaybackModes.toggle-auto-mix(); } }
+            Menu {
+                title: "音量";
+                MenuItem { title: root.volume < 1 ? "提高音量" : "提高音量（已最大）"; enabled: root.volume < 1; activated => { root.action("volume-up"); } }
+                MenuItem { title: root.volume > 0 ? "降低音量" : "降低音量（已静音）"; enabled: root.volume > 0; activated => { root.action("volume-down"); } }
+                MenuItem { title: root.volume > 0 ? "静音" : "静音（已静音）"; checked: root.volume <= 0; enabled: root.volume > 0; activated => { root.action("volume-mute"); } }
+            }
+        }
+        Menu {
+            title: "账户";
+            MenuItem { title: root.account-restoring ? "正在恢复会话…" : root.connecting ? "正在登录…" : root.signed-in ? "退出登录…" : "登录 Apple Music…"; enabled: !root.account-restoring && !root.connecting; activated => { root.action("account-action"); } }
+            MenuItem { title: root.account-restoring ? "刷新云端播放列表（正在恢复会话）" : root.cloud-loading ? "刷新中…" : root.signed-in ? "刷新云端播放列表" : "刷新云端播放列表（请先登录）"; enabled: root.signed-in && !root.cloud-loading && !root.account-restoring; activated => { root.action("refresh-cloud"); } }
+            MenuItem { title: "账户与播放输出设置…"; activated => { root.action("navigate:settings"); } }
+            MenuSeparator {}
+            MenuItem { title: "管理订阅（暂不支持）"; enabled: false; }
+            MenuItem { title: "兑换与购买（尚未支持）"; enabled: false; }
+        }
+        Menu {
+            title: "窗口";
+            MenuItem { title: "正在播放"; activated => { root.action("navigate:now"); } }
+            MenuItem { title: root.can-toggle-fullscreen ? (root.fullscreen ? "退出全屏" : "进入全屏") : "全屏（当前窗口不支持）"; enabled: root.can-toggle-fullscreen; checked: root.fullscreen; activated => { root.action("toggle-fullscreen"); } }
+            MenuItem { title: root.can-minimize ? "最小化" : "最小化（当前窗口不支持）"; enabled: root.can-minimize; activated => { root.action("minimize"); } }
+            MenuSeparator {}
+            MenuItem { title: "迷你播放器"; activated => {root.action("mini-player");} }
+            MenuItem { title: "均衡器（暂不支持音效调节）"; enabled: false; }
+        }
+        Menu {
+            title: "帮助";
+            MenuItem { title: root.can-show-shortcuts ? "键盘操作说明" : "键盘操作说明（暂不可用）"; enabled: root.can-show-shortcuts; activated => { root.action("shortcuts"); } }
+            MenuItem { title: root.can-show-about ? "版本与应用信息" : "版本与应用信息（暂不可用）"; enabled: root.can-show-about; activated => { root.action("about"); } }
+        }
+    }
+}

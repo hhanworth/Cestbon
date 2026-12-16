@@ -1,0 +1,135 @@
+import { MusicMenu } from "music-menu.slint";
+import { CloudLibrary } from "cloud-library.slint";
+import { RowBand, ScrollView, WindowedRows } from "scrolling.slint";
+import { Caption, CoverView, Heading, Ink, Pressable } from "components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { MoreButton, MusicRow } from "shell-collection.slint";
+import { SelectionRow } from "selection-row.slint";
+import { ArtworkDemand } from "library-artwork.slint";
+
+export struct ArtistAlbum { id: string, title: string, subtitle: string, cover: image, tracks: [MusicRow] }
+
+component ArtistButton inherits Pressable {
+    in property <Glyph> glyph;
+    width: 26px; height: 26px; border-radius: 13px;
+    background: Ink.text.with-alpha(self.held ? 0.20 : self.hovered ? 0.12 : 0.06);
+    opacity: self.enabled ? 1 : 0.36;
+    animate background {duration: self.held ? Ink.feedback : Ink.release;}
+    Icon { width: root.held && !Ink.reduced-motion ? 13px : 15px; x:(parent.width - self.width)/2; y:self.x;
+        glyph: root.glyph; ink: root.glyph == Glyph.favorite ? #edb423 : Ink.text;
+        animate width { duration: Ink.feedback; easing: ease-out; } }
+    Tooltip { text: @markdown("\{root.accessible-label}"); }
+}
+
+export component ArtistLibrary inherits ScrollView {
+    in property <string> name;
+    in property <string> catalog-id;
+    in property <[string]> cloud-tracks;
+    in property <int> song-count;
+    in property <[ArtistAlbum]> albums;
+    callback action(string,string,string);
+    private property <string> selected-track;
+    changed name => {root.selected-track = "";root.content-y = 0px;}
+    horizontal-scrollbar-policy: always-off;
+    content-width: root.width;
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: root.width - 16px; height: self.preferred-height;
+        padding-left: 36px; padding-right: 8px; padding-top: 22px; padding-bottom: 86px; spacing: 28px;
+        VerticalLayout { spacing:8px;
+        HorizontalLayout { height: 32px; cross-axis-alignment: center; spacing: 10px;
+            Heading {text:root.name; font-size:root.width < 420px ? 18px : 24px; horizontal-stretch:1; min-width:0px;}
+            ArtistButton {accessible-label:"播放艺人：" + root.name; glyph:Glyph.play;
+                enabled:root.song-count > 0; activate=>{root.action("play","","");}}
+            ArtistButton {accessible-label:"随机播放艺人：" + root.name; glyph:Glyph.shuffle;
+                enabled:root.song-count > 0; activate=>{root.action("shuffle","","");}}
+            if root.catalog-id != "": ArtistButton {accessible-label:"喜爱艺人：" + root.name; glyph:Glyph.favorite;
+                enabled:CloudLibrary.available; activate=>{CloudLibrary.favorite("艺人",root.catalog-id);}}
+            artist-menu := MusicMenu {width:26px; height:26px; kind:"艺人"; resource-id:root.catalog-id; catalog:root.catalog-id != "";
+                selection:root.cloud-tracks; title:root.name; playable:root.song-count > 0; can-queue:self.playable; can-shuffle:self.playable;
+                open-label:root.catalog-id != "" ? "在 Apple Music 中显示" : "";
+                play=>{root.action("play","","");} shuffle=>{root.action("shuffle","","");}
+                queue(next)=>{root.action(next ? "next" : "last","","");}
+                open=>{CloudLibrary.show-artist(root.catalog-id,root.name);}
+                ArtistButton {glyph:Glyph.more; accessible-label:"艺人操作：" + root.name;
+                    enabled:root.song-count > 0 || root.catalog-id != ""; context(pos)=>{artist-menu.at(pos);} activate=>{artist-menu.show({x:0px,y:self.height});}}
+            }
+        }
+        Rectangle { height:0.5px; background:Ink.line; }
+        Caption {text: root.song-count + "首歌曲"; font-size:12px; height:18px;}
+        }
+        if root.albums.length == 0: Caption {text:"没有歌曲"; height:80px; horizontal-alignment:center;}
+        for album in root.albums: group := Rectangle {
+            private property <length> art-size: root.width < 520px ? 112px : 240px;
+            private property <length> top: self.y + root.content-y;
+            height: max(self.art-size, 50px + album.tracks.length * 48px);
+            clip: true;
+            if group.top + group.height > -240px && group.top < root.height + 240px: HorizontalLayout {
+                width: group.width; height: group.height;
+                spacing:22px;
+                Rectangle { width:group.art-size; height:self.width;
+                    cover-menu := MusicMenu {
+                        kind:"专辑"; resource-id:album.id;
+                        play => {root.action("play",album.id,"");}
+                        queue(next) => {root.action(next ? "next" : "last",album.id,"");}
+                        TouchArea { pointer-event(event) => {
+                            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {cover-menu.show({x:self.mouse-x,y:self.mouse-y});}
+                        } }
+                    }
+                    CoverView {cover:album.cover; width:parent.width; border-radius:6px;
+                        accessible-label:"艺人专辑封面：" + album.title;}
+                    ArtworkDemand { artwork-key: album.id;
+                        in-viewport: self.absolute-position.y + self.height > root.absolute-position.y
+                            && self.absolute-position.y < root.absolute-position.y + root.height; }
+                }
+                VerticalLayout {
+                    horizontal-stretch:1; spacing:0px;
+                    HorizontalLayout {height:42px; spacing:6px; cross-axis-alignment:center;
+                        VerticalLayout {horizontal-stretch:1; spacing:3px;
+                            Heading {text:album.title; font-size:18px;}
+                            if album.subtitle != "": Caption {text:album.subtitle; font-size:12px;}
+                        }
+                        album-menu := MusicMenu {width:28px; height:26px; kind:"专辑"; resource-id:album.id;
+                            play => {root.action("play",album.id,"");}
+                            queue(next) => {root.action(next ? "next" : "last",album.id,"");}
+                            MoreButton {context(pos)=>{album-menu.at(pos);} label:"艺人专辑操作：" + album.title; activate=>{album-menu.show({x:0px,y:self.height});}}
+                        }
+                    }
+                    Rectangle {height:8px;}
+                    songs := WindowedRows {
+                        total: album.tracks.length; pitch: 48px;
+                        viewport-top: root.absolute-position.y; viewport-height: root.height;
+                        for chunk in songs.groups: band := RowBand {
+                            band: chunk; lines: songs.lines; pitch: songs.pitch;
+                            for offset in songs.count(chunk): song-menu := MusicMenu {
+                                private property <MusicRow> data: album.tracks[band.first + offset];
+                                x: 0px; y: offset * songs.pitch; width: band.width; height: 40px;
+                                resource-id: song-menu.data.id;
+                                title:song-menu.data.title; artist:root.name; album:album.title; duration:song-menu.data.duration; can-describe:true;
+                                play => {root.action("play",album.id,song-menu.data.id);}
+                                queue(next) => {root.action(next ? "next" : "last",album.id,song-menu.data.id);}
+                                row := SelectionRow {
+                                    context(pos) => {song-menu.at(pos);}
+                                    label:"选择艺人歌曲：" + song-menu.data.title;
+                                    selected:root.selected-track == song-menu.data.id;
+                                    background:self.selected ? Ink.selected : transparent;
+                                    select=>{root.selected-track = song-menu.data.id;}
+                                    activate=>{root.action("play",album.id,song-menu.data.id);}
+                                }
+                                HorizontalLayout {padding-left:8px; spacing:10px; cross-axis-alignment:center;
+                                    Caption {text:band.first + offset + 1; width:20px; font-size:12px;}
+                                    Caption {text:song-menu.data.title; color:Ink.text; horizontal-stretch:1; font-size:13px;}
+                                    Caption {text:song-menu.data.duration; horizontal-alignment:right; width:40px; font-size:12px;}
+                                    MoreButton {context(pos)=>{song-menu.at(pos);} label:"艺人歌曲操作：" + song-menu.data.title;
+                                        activate=>{root.selected-track = song-menu.data.id;song-menu.show({x:self.x,y:self.height});}}
+                                }
+                                Rectangle {y:parent.height - 1px; height:1px; width:parent.width; background:Ink.line;}
+                            }
+                        }
+                    }
+                    Rectangle {vertical-stretch:1;}
+                }
+            }
+        }
+    }
+}

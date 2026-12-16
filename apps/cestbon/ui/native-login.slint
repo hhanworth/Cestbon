@@ -1,0 +1,231 @@
+import { WaitingIndicator } from "components.slint";
+import { ScrollView } from "scrolling.slint";
+import { Caption, Ink, Pressable } from "components.slint";
+import { DialogSurface, DialogButton } from "dialog-controls.slint";
+
+component MusicIcon inherits Rectangle {
+    width: 58px; height: 58px; border-radius: 14px;
+    background: @linear-gradient(180deg, #ff6070, #fa233b 84%);
+    border-width: 0.7px; border-color: #96001d20;
+    drop-shadow-color: #8e082a28; drop-shadow-offset-y: 2px; drop-shadow-blur: 5px;
+    Path {
+        viewbox-width: 58; viewbox-height: 58; fill: white;
+        commands: "M21 15Q21 13 23 12.6L42 9Q44 8.6 44 10.7V36.5Q44 42 37.8 43.1C29 45 28.5 35.4 35.3 34L39.3 33.2Q41 32.9 41 31.3V19L24 22.3V40.6Q24 46 17.6 47.3C8.9 49.1 8.3 39.6 15.3 38L19.5 37.1Q21 36.8 21 35Z";
+    }
+}
+
+component LoginField inherits Rectangle {
+    in property <string> label;
+    in property <string> hint: root.label;
+    in property <bool> secure;
+    in property <bool> verification;
+    in property <bool> initial-focus;
+    in property <int> focus-request;
+    in-out property <string> value <=> input.text;
+    callback accept-value();
+    forward-focus: input;
+    init => { if root.initial-focus { input.focus(); } }
+    changed focus-request => { input.focus(); }
+    height: 42px; border-radius: 9px;
+    background: Ink.light-theme ? white : #ffffff0b;
+    border-width: 1px; border-color: input.has-focus ? Ink.navigation : Ink.text.with-alpha(0.2);
+    Rectangle {
+        x: -2px; y: -2px; width: root.width + 4px; height: root.height + 4px;
+        border-width: 2px; border-color: Ink.navigation.with-alpha(0.28); border-radius: 11px;
+        opacity: input.has-focus ? 1 : 0; animate opacity { duration: Ink.feedback; }
+    }
+    if root.value == "": Caption {
+        x: 13px; width: root.width - 26px; text: root.hint; font-size: 14px;
+        horizontal-alignment: root.verification ? center : left; accessible-role: none;
+    }
+    Rectangle {
+        x: 12px; width: root.width - (root.secure ? 51px : 24px); clip: true;
+        input := TextInput {
+            private property <length> shift;
+            x: clamp(self.shift, min(0px, parent.width - self.width), 0px);
+            width: max(parent.width, self.preferred-width + 2px);
+            height: root.height; color: Ink.text; single-line: true;
+            font-size: root.verification ? 19px : 14px;
+            letter-spacing: root.verification ? 6px : 0px;
+            vertical-alignment: center; horizontal-alignment: root.verification ? center : left;
+            accessible-label: root.label;
+            input-type: root.secure && !reveal.pressed ? InputType.password : InputType.text;
+            accepted => { root.accept-value(); }
+            cursor-position-changed(cursor) => {
+                if cursor.x + self.x < 0px { self.shift = -cursor.x; }
+                else if cursor.x + self.x > parent.width - 2px { self.shift = parent.width - cursor.x - 2px; }
+            }
+        }
+    }
+    reveal := TouchArea {
+        visible: root.secure && root.value != "";
+        x: root.width - 38px; width: 34px;
+        accessible-label: "按住显示密码"; accessible-role: button;
+        Path {
+            x: 7px; y: 11px; width: 20px; height: 20px;
+            viewbox-width: 24; viewbox-height: 24; stroke-width: 1.7px;
+            stroke: reveal.pressed ? Ink.navigation : Ink.muted; stroke-line-join: round;
+            commands: "M1.5 12Q12 -3 22.5 12Q12 27 1.5 12Z M8.3 12A3.7 3.7 0 1 0 15.7 12A3.7 3.7 0 1 0 8.3 12Z";
+        }
+    }
+}
+
+export component NativeLogin inherits FocusScope {
+    in property <bool> available;
+    in property <bool> busy;
+    in property <bool> sending;
+    in property <string> status;
+    in property <string> feedback;
+    in property <string> challenge-kind;
+    in property <string> challenge-id;
+    in property <string> challenge-title;
+    in property <string> challenge-message;
+    in property <[string]> choices;
+    private property <string> username;
+    private property <string> password;
+    private property <string> code;
+    private property <int> focus-first;
+    private property <bool> waiting: root.sending || (root.busy && root.challenge-kind == "");
+    private property <bool> form: !root.waiting && (root.challenge-kind == "credentials" || (root.available && root.challenge-kind == ""));
+    private property <bool> verification: !root.waiting && root.challenge-kind == "code";
+    private property <bool> dialog: !root.waiting && root.challenge-kind == "dialog";
+    private property <bool> inline-choices: root.dialog && root.choices.length > 0 && root.choices.length <= 2
+        && root.choices[0].character-count <= 9 && (root.choices.length < 2 || root.choices[1].character-count <= 9);
+    private property <bool> unavailable: !root.waiting && !root.available && root.challenge-kind == "";
+    private property <string> error: root.feedback != "" ? root.feedback : !root.waiting && !root.dialog ? root.status : "";
+    callback submit(string,string);
+    callback answer-code(string);
+    callback answer-choice(int);
+    callback account-help(bool);
+    callback cancel();
+    function confirm() {
+        if root.form && root.username != "" && root.password != "" {
+            root.submit(root.username,root.password);
+            root.password = "";
+        } else if root.verification && root.code != "" {
+            root.answer-code(root.code);
+            root.code = "";
+        }
+    }
+    function dismiss() { root.password = ""; root.code = ""; root.username = ""; root.cancel(); }
+    changed challenge-id => {
+        root.code = ""; root.password = ""; body.content-y = 0px;
+        if root.dialog { cancel-button.focus(); }
+    }
+    changed waiting => { if root.waiting { root.focus(); } body.content-y = 0px; }
+    focus-on-click: false; focus-on-tab-navigation: false;
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape { if !event.repeat { root.dismiss(); } return accept; }
+        if event.text == Key.Return && event.repeat { return accept; }
+        return reject;
+    }
+    Rectangle { background: #00000038; TouchArea { scroll-event => { return accept; } } }
+    sheet := DialogSurface {
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        width: min(456px, root.width - 24px);
+        height: min(root.height - 24px, contents.preferred-height + 62px);
+        FocusScope { width: 0px; height: 0px; focus-on-click: false;
+            focus-changed-event => { if self.has-focus { if confirm-button.enabled { confirm-button.focus(); } else { cancel-button.focus(); } } }
+        }
+        body := ScrollView {
+            y: 0px; width: parent.width; height: parent.height - 62px;
+            content-width: self.width; content-height: contents.preferred-height;
+            contents := VerticalLayout {
+                x: 30px; y: 0px; width: body.width - 60px; height: self.preferred-height;
+                padding-top: 28px; padding-bottom: 17px; spacing: 12px;
+                HorizontalLayout { alignment: center; MusicIcon {} }
+                Text {
+                    text: root.verification ? "双重认证" : root.dialog ? "Apple Music" : root.unavailable ? "无法登录 Apple Music" : "登录 Apple Music";
+                    color: Ink.text; font-size: 21px; font-weight: 700; horizontal-alignment: center; wrap: word-wrap;
+                }
+                if root.form: VerticalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: root.challenge-kind == "credentials" ? "请重新输入 Apple 账户和密码。" : "使用 Apple 账户登录，以访问你的资料库。";
+                        font-size: 13px; color: Ink.text; horizontal-alignment: center; wrap: word-wrap;
+                    }
+                    LoginField { label: "Apple 账户"; hint: "电子邮件或电话号码"; value <=> root.username; focus-request: root.focus-first;
+                        initial-focus: root.username == ""; accept-value => { pass.focus(); } }
+                    pass := LoginField { label: "密码"; secure: true; value <=> root.password;
+                        initial-focus: root.username != ""; accept-value => { root.confirm(); } }
+                    HorizontalLayout { alignment: center; spacing: 8px;
+                        DialogButton { link: true; label: "忘记密码？"; activate => {root.account-help(false);} }
+                        Rectangle { width: 1px; height: 12px; y: 6px; background: Ink.line; }
+                        DialogButton { link: true; label: "创建 Apple 账户"; activate => {root.account-help(true);} }
+                    }
+                    Text { text: "Cestbon 通过本机的 Apple 服务登录，不保存密码。"; color: Ink.muted; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+                }
+                if root.waiting: VerticalLayout {
+                    padding-top: 6px; padding-bottom: 10px; spacing: 14px;
+                    HorizontalLayout { alignment: center; WaitingIndicator {} }
+                    Text { text: root.sending ? "正在提交…" : root.status; horizontal-alignment: center; color: Ink.muted; font-size: 13px; wrap: word-wrap; }
+                }
+                if (root.dialog || root.verification || root.challenge-kind == "credentials") && !root.waiting
+                    && root.challenge-title != "" && root.challenge-title != "登录 Apple Music" && root.challenge-title != "双重认证": Text {
+                    text: root.challenge-title; horizontal-alignment: center; color: Ink.text; font-size: 14px; font-weight: 550; wrap: word-wrap;
+                }
+                if !root.waiting && (root.challenge-message != "" || root.verification): Text {
+                    text: root.challenge-message != "" ? root.challenge-message : "请在受信任的设备上允许登录，然后输入六位验证码。";
+                    color: Ink.text; font-size: 13px; wrap: word-wrap; horizontal-alignment: center;
+                }
+                if root.verification: LoginField {
+                    label: "验证码"; hint: "六位验证码"; verification: true; value <=> root.code; initial-focus: true; focus-request: root.focus-first;
+                    accept-value => { root.confirm(); }
+                }
+                if root.dialog && !root.inline-choices: VerticalLayout {
+                    spacing: 6px;
+                    for choice[i] in root.choices: VerticalLayout {
+                        if choice != "取消": Pressable {
+                            accessible-label: choice; border-radius: 8px;
+                            height: max(32px, text.preferred-height + 12px);
+                            background: self.held ? Ink.selected : self.hovered ? Ink.raised : Ink.text.with-alpha(0.05);
+                            text := Text { x: 10px; width: parent.width - 20px; text: choice; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; color: Ink.text; font-size: 13px; accessible-role: none; }
+                            activate => {root.answer-choice(i);}
+                        }
+                    }
+                }
+                if root.error != "": Text {
+                    text: root.error; horizontal-alignment: center; wrap: word-wrap;
+                    color: Ink.light-theme ? #c12c30 : #ff827e; font-size: 12px;
+                }
+            }
+        }
+        Rectangle { y: parent.height - 62px; height: 1px; background: Ink.line; }
+        HorizontalLayout {
+            x: 20px; y: parent.height - 61px; width: parent.width - 40px; height: 59px;
+            cross-axis-alignment: center; alignment: end; spacing: 0px;
+            cancel-button := DialogButton {
+                label: root.unavailable ? "关闭" : "取消";
+                init => { if root.unavailable || root.dialog { self.focus(); } else if root.waiting { root.focus(); } }
+                activate => { root.dismiss(); }
+            }
+            if root.inline-choices: HorizontalLayout {
+                for choice[i] in root.choices: HorizontalLayout {
+                    if choice != "取消": HorizontalLayout {
+                        padding-left: 10px;
+                        DialogButton {
+                            label: choice; primary: root.choices.length == 1 || i == 1 || root.choices[1] == "取消";
+                            activate => { root.answer-choice(i); }
+                        }
+                    }
+                }
+            }
+            Rectangle { width: root.form || root.verification ? 60px : 0px; height: 25px;
+                confirm-button := DialogButton {
+                    x: 10px; width: 50px; visible: root.form || root.verification;
+                    enabled: root.form ? root.username != "" && root.password != "" : root.verification && root.code != "";
+                    label: root.form ? "登录" : "验证"; primary: true;
+                    activate => { root.confirm(); }
+                }
+            }
+        }
+        FocusScope { width: 0px; height: 0px; focus-on-click: false;
+            focus-changed-event => {
+                if self.has-focus {
+                    if root.form || root.verification { root.focus-first += 1; }
+                    else { cancel-button.focus(); }
+                }
+            }
+        }
+    }
+}

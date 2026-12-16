@@ -1,0 +1,25 @@
+export struct QueueCover { entry-id: string, cover: image }
+
+export global LibraryArt {
+    in-out property <length> viewport-width;
+    in-out property <length> viewport-height;
+    callback request(string);
+    in-out property <[QueueCover]> queue-covers;
+    pure callback queue-cover([QueueCover], string) -> image;
+}
+
+// Visible card instances renew their demand; destroyed pages expire automatically.
+export component ArtworkDemand inherits Rectangle {
+    width: 100%; height: 100%;
+    in property <string> artwork-key;
+    in property <bool> in-viewport: true;
+    private property <bool> on-screen: root.in-viewport && root.artwork-key != ""
+        && root.width > 0px && root.height > 0px
+        && root.absolute-position.y + root.height > 0px && root.absolute-position.y < LibraryArt.viewport-height
+        && root.absolute-position.x + root.width > 0px && root.absolute-position.x < LibraryArt.viewport-width;
+    changed artwork-key => { if root.on-screen { LibraryArt.request(root.artwork-key); } }
+    changed on-screen => { if root.on-screen { LibraryArt.request(root.artwork-key); } }
+    Timer { interval: 250ms; running: root.on-screen;
+        triggered => { LibraryArt.request(root.artwork-key); }
+    }
+}

@@ -1,0 +1,136 @@
+import { GlassPanel, Ink } from "components.slint";
+
+// 宿主窗口在初始化和尺寸变化时同步逻辑尺寸，供弹层接收窗口内的外点。
+export global MotionViewport {
+    in-out property <length> width;
+    in-out property <length> height;
+}
+
+// 时长为本应用拟合值；挂载、退出和中途反向共用这一生命周期。
+export component MotionPresence inherits Rectangle {
+    in property <bool> show;
+    in property <bool> reduced-motion: Ink.reduced-motion;
+    private property <bool> motion-off: root.reduced-motion || Ink.reduced-motion;
+    out property <bool> mounted: root.show || root.retained;
+    out property <float> progress: root.motion-off ? (root.show ? 1 : 0) : root.phase;
+    callback closed();
+    private property <bool> retained;
+    private property <float> target;
+    private property <float> phase: root.target;
+    animate phase {
+        duration: root.motion-off ? 0ms : root.show ? Ink.popover : Ink.release;
+        easing: ease-out;
+    }
+    changed show => {
+        if root.show {
+            root.retained = true;
+            if root.motion-off { root.target = 1; }
+        } else {
+            root.target = 0;
+            if root.motion-off { root.finish(); }
+        }
+    }
+    changed motion-off => {
+        if root.motion-off {
+            root.target = root.show ? 1 : 0;
+            if !root.show { root.finish(); }
+        }
+    }
+    function finish() {
+        if root.retained && !root.show {
+            root.retained = false;
+            root.closed();
+        }
+    }
+    init => {
+        root.retained = root.show;
+        if root.motion-off { root.target = root.show ? 1 : 0; }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.show && root.target == 0 && !root.motion-off;
+        triggered => { root.target = 1; }
+    }
+    Timer {
+        interval: Ink.release;
+        running: root.retained && !root.show && !root.motion-off;
+        triggered => { root.finish(); }
+    }
+}
+
+// 只展开材质轮廓、淡入内容；子控件始终使用最终布局与原始命中框。
+export component MotionSurface inherits Rectangle {
+    in property <float> progress: 1;
+    in property <float> origin-x: 1;
+    in property <float> origin-y: 1;
+    in property <bool> surface: true;
+    in property <int> material: 2;
+    in property <length> corner-radius: 18px;
+    if root.surface: GlassPanel {
+        width: root.width * (0.84 + 0.16 * root.progress);
+        height: root.height * (0.80 + 0.20 * root.progress);
+        x: (root.width - self.width) * root.origin-x;
+        y: (root.height - self.height) * root.origin-y;
+        opacity: root.progress;
+        corner-radius: root.corner-radius;
+        material: root.material;
+    }
+    Rectangle {
+        opacity: root.progress;
+        @children
+    }
+}
+
+// 透明窗口接住外点，关闭完成后再提交菜单动作并恢复触发按钮焦点。
+export component MotionPopup inherits Rectangle {
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> content-x;
+    in property <length> content-y;
+    in property <length> content-width;
+    in property <length> content-height;
+    in property <bool> below;
+    in property <bool> reduced-motion: Ink.reduced-motion;
+    callback dismissed(string);
+    private property <bool> requested: true;
+    private property <string> action;
+    private property <bool> flip-up: root.below && root.anchor-y + root.content-y + root.content-height > MotionViewport.height - 4px && root.anchor-y >= root.content-height + 8px;
+    private property <bool> flip-down: !root.below && root.anchor-y + root.content-y < 4px && root.anchor-y + 36px + root.content-height <= MotionViewport.height - 4px;
+    private property <length> preferred-y: root.anchor-y + (root.flip-up ? -root.content-height - 4px : root.flip-down ? 36px : root.content-y);
+    public function dismiss(action: string) {
+        if root.requested {
+            root.action = action;
+            root.requested = false;
+        }
+    }
+    width: MotionViewport.width;
+    height: MotionViewport.height;
+    forward-focus: focus;
+    presence := MotionPresence {
+        show: root.requested;
+        reduced-motion: root.reduced-motion;
+        closed => { root.dismissed(root.action); }
+    }
+    TouchArea { pointer-event(event) => {
+        if event.kind == PointerEventKind.down { root.dismiss(""); }
+    } }
+    focus := FocusScope {
+        // 外点交给关闭区域；键盘焦点由弹层内的按钮或滑块持有。
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(""); return accept; }
+            return root.requested ? reject : accept;
+        }
+        MotionSurface {
+            x: clamp(root.anchor-x + root.content-x, 4px, max(4px, MotionViewport.width - root.content-width - 4px));
+            y: clamp(root.preferred-y, 4px, max(4px, MotionViewport.height - root.content-height - 4px));
+            width: root.content-width;
+            height: root.content-height;
+            progress: presence.progress;
+            origin-y: (root.below && !root.flip-up) || root.flip-down ? 0 : 1;
+            TouchArea {}
+            @children
+            if !root.requested: TouchArea {}
+        }
+    }
+}

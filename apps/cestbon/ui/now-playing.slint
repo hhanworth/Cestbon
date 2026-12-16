@@ -1,0 +1,381 @@
+import { Action, Caption, GlassPanel, Ink } from "components.slint";
+import { MusicRow } from "shell-collection.slint";
+import { PlaybackControls, PlaybackTimes, PlayerButton, Rail } from "shell-player.slint";
+import { SidePanel } from "side-panel.slint";
+import { MiniPlayer } from "mini-player.slint";
+import { MotionViewport, MotionPopup } from "motion-components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { MotionArtwork, MotionArt } from "motion-artwork.slint";
+import { MusicMenu } from "music-menu.slint";
+
+component RecordSleeve inherits Rectangle {
+    in property <image> artwork;
+    in property <color> tone;
+    private property <bool> has-art: root.artwork.width > 0;
+
+    border-radius: min(10px, self.width * 0.055);
+    background: root.has-art ? #131318 : @linear-gradient(150deg,
+        root.tone.mix(#746978, 0.35), root.tone.mix(#292732, 0.34) 55%, #23232b);
+    drop-shadow-color: #08071068;
+    drop-shadow-blur: min(42px, self.width * 0.12);
+    drop-shadow-offset-y: min(12px, self.width * 0.035);
+    clip: true;
+    accessible-role: image;
+    accessible-label: root.has-art ? "当前曲目封面" : "唱片占位图";
+
+    if root.has-art: MotionArtwork {
+        width: root.width; height: root.height;
+        still: root.artwork; artwork-key: "playing:" + MotionArt.playing-id;
+        kind: "歌曲"; resource-id: MotionArt.playing-id;
+    }
+    if !root.has-art: Rectangle {
+        background: #e7e7e7;
+        Icon { glyph: Glyph.song; ink: #b4b4b4;
+            width: parent.width * 0.45; x: (parent.width - self.width) / 2; y: self.x; }
+    }
+    Rectangle { border-radius: root.border-radius; border-width: 1px; border-color: #ffffff24; }
+}
+
+export component NowPlayingView inherits Rectangle {
+    in property <string> track-id;
+    callback play-current();
+    callback show-details(string);
+    in property <[string]> translations;
+    in property <bool> can-select;
+    in property <bool> has-override;
+    callback choose-lyrics();
+    callback clear-lyrics();
+    in property <image> artwork;
+    in property <color> cover-tint: #452735;
+    in property <string> title-text;
+    in property <string> artist-text;
+    in property <string> album-text;
+    in property <string> quality-label;
+    in property <int> duration-seconds;
+    in property <string> playback-label;
+    in property <string> cover-status;
+    in property <string> lyric-status;
+    in property <[string]> lyric-rows;
+    in property <int> lyric-line: -1;
+
+    in property <bool> reduced-motion;
+    in property <string> entry-id;
+    in property <string> elapsed;
+    in property <string> total;
+    in property <float> progress;
+    in property <float> volume;
+    in property <bool> playing;
+    in property <bool> preparing-audio;
+    in property <bool> can-seek;
+    in property <bool> can-next;
+    in property <bool> can-clear-upcoming;
+    in property <bool> can-previous;
+    in property <string> repeat-label: "顺序播放";
+    in property <[MusicRow]> queue-rows;
+    in property <string> panel-mode: "lyrics";
+    in property <bool> can-lyric-seek;
+    in-out property <bool> mini-mode;
+    callback close();
+    callback show-lyrics();
+    callback show-queue();
+    callback close-panel();
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback stop();
+    callback seek(string, float);
+    callback adjust-volume(float);
+    callback shuffle-upcoming();
+    callback clear-upcoming();
+    callback cycle-repeat();
+    callback play-entry(string);
+    callback remove-entry(string);
+    callback move-up(string);
+    callback move-down(string);
+    callback lyric-seek(int);
+    private property <float> audible-volume: 0.5;
+
+    private property <color> tone: root.artwork.width > 0 ? root.cover-tint : #65656a;
+    private property <{lightness: float, chroma: float, hue: float, alpha: float}> pigment: root.tone.to-oklch();
+    private property <color> bloom: oklch(clamp(root.pigment.lightness, 0.43, 0.63),
+        min(root.pigment.chroma * 1.15, 0.15), root.pigment.hue);
+    private property <color> echo: oklch(clamp(root.pigment.lightness * 0.92, 0.40, 0.56),
+        min(root.pigment.chroma, 0.12), root.pigment.hue - 18);
+    animate tone { duration: root.reduced-motion ? 0ms : Ink.transit; easing: ease-out; }
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    border-radius: 16px;
+    clip: true;
+    background: root.artwork.width > 0 ? root.bloom : root.tone;
+    if root.artwork.width > 0 && !Ink.reduced-transparency: Image {
+        x: -root.width * 0.12; y: -root.height * 0.12;
+        width: root.width * 1.24; height: root.height * 1.24;
+        source: root.artwork; image-fit: cover;
+        opacity: 0.75;
+        accessible-role: none;
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        backdrop-blur: Ink.reduced-transparency ? 0px : 64px;
+        background: root.artwork.width == 0 ? root.tone : Ink.reduced-transparency ? root.bloom
+            : @linear-gradient(125deg, root.bloom.with-alpha(0.44), root.echo.with-alpha(0.68));
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        private property <length> light-x: root.width * 0.15;
+        private property <length> light-y: root.height * 0.8;
+        opacity: root.artwork.width > 0 ? 1 : 0;
+        background: @radial-gradient(ellipse at self.light-x self.light-y, root.echo.with-alpha(0.6), root.echo.with-alpha(0) 75%);
+    }
+    if !root.mini-mode: scene := Rectangle {
+        private property <bool> has-panel: panel.panel-mounted;
+        private property <bool> stacked: root.width < 680px && self.has-panel;
+        private property <length> inset: root.width < 680px ? 18px : clamp(root.width * 0.04, 28px, 76px);
+        private property <length> column: self.stacked ? root.width - 2 * self.inset - 106px
+            : clamp(root.width * (self.has-panel ? 0.28 : 0.36), 240px, 540px);
+        private property <length> full-cover-size: max(80px, min(self.column, root.height - 300px));
+        private property <length> cover-size: self.stacked ? 90px : self.full-cover-size * (root.playing ? 1 : 0.74);
+        animate cover-size { duration: root.reduced-motion ? 0ms : 320ms; easing: ease-out; }
+        private property <length> column-x: self.stacked ? self.inset + 106px
+            : root.width * (self.has-panel ? 0.25 : 0.5) - self.column / 2;
+        animate column-x { duration: Ink.transit; easing: ease-out; }
+
+        WindowMoveArea { x: 0px; y: 0px; height: 52px; width: parent.width; }
+        GlassPanel {
+            x: 100px; y: 8px; width: 74px; height: 36px;
+            material: 1; corner-radius: 19px; tint: root.bloom;
+            background: Ink.reduced-transparency ? root.bloom : #ffffff29;
+            border-color: #ffffff7a;
+            HorizontalLayout {
+                spacing: 0px; padding: 1px;
+                PlayerButton { glyph: Glyph.close; label: "返回资料库"; ink: #fffdf8;
+                    activate => { root.close(); } }
+                PlayerButton { glyph: Glyph.expand; label: "切换紧凑播放器"; ink: #fffdf8;
+                    activate => { root.mini-mode = true; } }
+            }
+        }
+        GlassPanel {
+            x: root.width - self.width - 8px; y: 8px; width: 180px; height: 36px;
+            material: 1; corner-radius: 19px; tint: root.bloom;
+            background: Ink.reduced-transparency ? root.bloom : #ffffff29;
+            border-color: #ffffff7a;
+            Rail {
+                x: 10px; y: 7px; width: 126px; height: 22px;
+                value: root.volume; live-update: true; show-thumb: true; step: 0.05;
+                thumb-width: 24px; thickness: 6px;
+                tint: #fffdf8; track-color: #ffffff44; accessible-label: "音量";
+                commit(id,v) => { root.adjust-volume(v); }
+            }
+            PlayerButton { x: parent.width - 44px; y: 0px; ink: #fffdf8;
+                glyph: root.volume <= 0 ? Glyph.muted : root.volume < 0.33 ? Glyph.volume-low : root.volume < 0.66 ? Glyph.volume-medium : Glyph.volume;
+                label: root.volume > 0 ? "静音" : "取消静音";
+                activate => {
+                    if root.volume > 0 { root.audible-volume = root.volume; root.adjust-volume(0); }
+                    else { root.adjust-volume(root.audible-volume); }
+                }
+            }
+        }
+        song-menu := MusicMenu {
+            resource-id: root.track-id; can-queue: false; can-describe: true;
+            play => {root.play-current();}
+            extra(action) => { if action == "details" {root.show-details(root.entry-id);} }
+        }
+        jacket := RecordSleeve {
+            x: scene.stacked ? scene.inset : scene.column-x + (scene.column - self.width) / 2;
+            y: scene.stacked ? 76px : max(72px, (root.height - scene.full-cover-size - 154px) / 2)
+                + (scene.full-cover-size - self.height) / 2;
+            width: scene.cover-size; height: self.width;
+            artwork: root.artwork; tone: root.tone;
+            TouchArea {
+                enabled: root.entry-id != "";
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        song-menu.at({x:self.absolute-position.x + self.mouse-x, y:self.absolute-position.y + self.mouse-y});
+                    }
+                }
+            }
+        }
+        info := Rectangle {
+            x: scene.column-x;
+            y: scene.stacked ? 76px : jacket.y + jacket.height + 17px
+                + (scene.full-cover-size - jacket.height) / 2;
+            width: scene.column; height: 164px;
+            TouchArea {
+                width: parent.width - 36px; height: 40px; enabled: root.entry-id != "";
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        song-menu.at({x:self.absolute-position.x + self.mouse-x, y:self.absolute-position.y + self.mouse-y});
+                    }
+                }
+            }
+            Text {
+                x: 0px; y: 0px; width: parent.width - 36px; height: 23px;
+                text: root.title-text == "" ? "未选择曲目" : root.title-text;
+                font-size: 17px; font-weight: 700; color: #fffdf8; overflow: elide;
+            }
+            Text {
+                x: 0px; y: 21px; width: parent.width - 36px; height: 18px;
+                text: root.preparing-audio ? root.playback-label : root.artist-text + (root.album-text == "" ? "" : " — " + root.album-text);
+                font-size: 14px; color: #ffffffbd; overflow: elide;
+            }
+            more := Rectangle {
+                x: parent.width - 30px; y: 9px; width: 28px; height: 28px;
+                more-button := PlayerButton {
+                    width: parent.width; height: parent.height;
+                    glyph: Glyph.more; label: "当前曲目操作"; ink: #fffdf8; background: #ffffff25;
+                    context(pos) => {song-menu.at(pos);}
+                    enabled: root.entry-id != "";
+                    activate => { menu.show(); }
+                }
+                menu := PopupWindow {
+                    x: -more.absolute-position.x; y: -more.absolute-position.y;
+                    width: MotionViewport.width; height: MotionViewport.height;
+                    close-policy: no-auto-close;
+                    forward-focus: first-menu-item;
+                    menu-motion := MotionPopup {
+                        anchor-x: more.absolute-position.x; anchor-y: more.absolute-position.y;
+                        content-x: more.width - self.content-width; content-y: more.height + 8px;
+                        content-width: 190px; content-height: 164px;
+                        below: true;
+                        reduced-motion: root.reduced-motion;
+                        dismissed(action) => { menu.close();
+                            more-button.focus();
+                            if action == "stop" { root.stop(); }
+                            if action == "lyrics" { root.show-lyrics(); }
+                            if action == "mini" { root.mini-mode = true; }
+                            if action == "queue" { root.show-queue(); }
+                        }
+                        Rectangle {
+                            VerticalLayout {
+                                padding: 8px; spacing: 2px;
+                                first-menu-item := Action { glyph: Glyph.stop; label: "停止播放"; quiet: true;
+                                    activate => { menu-motion.dismiss("stop"); } }
+                                Action { glyph: Glyph.expand; label: "紧凑播放器"; quiet: true;
+                                    activate => { menu-motion.dismiss("mini"); } }
+                                Action { glyph: Glyph.lyrics; label: root.panel-mode == "lyrics" ? "关闭歌词" : "显示歌词"; quiet: true;
+                                activate => { menu-motion.dismiss("lyrics"); } }
+                            Action { glyph: Glyph.queue; label: root.panel-mode == "queue" ? "关闭待播清单" : "显示待播清单"; quiet: true;
+                                    activate => { menu-motion.dismiss("queue"); } }
+                            }
+                        }
+
+                    }
+                }
+            }
+            seek-bar := Rail {
+                x: -5px; y: 52px; width: parent.width + 10px;
+                capsule: true; thickness: self.hovered || self.previewing ? 8px : 6px;
+                animate thickness {duration: Ink.feedback; easing: ease-out;}
+                entry-id: root.entry-id; value: root.progress; enabled: root.can-seek;
+                tint: #fff8e8; track-color: #ffffff36;
+                accessible-label: "播放进度，" + root.elapsed + " / " + root.total;
+                commit(id, v) => { root.seek(id, v); }
+            }
+            PlaybackTimes {
+                y: 72px; width: parent.width; height: 14px; font-size: 10px; ink: #ffffff9f;
+                elapsed: root.elapsed; duration-seconds: root.duration-seconds;
+                progress: seek-bar.display; previewing: seek-bar.previewing;
+            }
+            if root.entry-id != "" && root.quality-label != "": HorizontalLayout {
+                y: 71px; width: parent.width; height: 16px; alignment: center; spacing: 4px;
+                Icon { glyph: Glyph.quality; width: 16px; ink: #ffffff9f; }
+                Caption { text: root.quality-label; color: #ffffff9f; font-size: 10px; }
+            }
+            PlaybackControls {
+                y: 102px; width: parent.width; spread: true; large: !scene.stacked; ink: #fffdf8;
+                entry-id: root.entry-id; playing: root.playing; can-next: root.can-next; can-previous: root.can-previous;
+                repeat-label: root.repeat-label;
+                toggle-play => { root.toggle-play(); }
+                previous => { root.previous(); }
+                next => { root.next(); }
+                shuffle-upcoming => { root.shuffle-upcoming(); }
+                cycle-repeat => { root.cycle-repeat(); }
+            }
+            Caption {
+                y: 145px; width: parent.width; height: 16px; font-size: 11px; color: #ffffffa6;
+                text: root.cover-status;
+            }
+        }
+        panel := SidePanel {
+            show-panel: root.panel-mode != "";
+            x: scene.stacked ? scene.inset : root.width * 0.5;
+            private property <bool> wide-queue: root.panel-mode == "queue" && !scene.stacked;
+            y: scene.stacked ? max(jacket.y + jacket.height, info.y + info.height) + 12px : self.wide-queue ? 81px : 76px;
+            width: root.width - self.x - (self.wide-queue ? max(scene.inset, min(60px, root.width * 0.045)) : scene.inset);
+            height: max(0px, root.height - self.y - (scene.stacked ? 62px : self.wide-queue ? 0px : 12px));
+            lyric-center: scene.stacked ? self.height * 0.4 : jacket.y + jacket.height / 2 - self.y;
+            surface: false; show-header: false; immersive: true; compact: scene.stacked;
+            panel-mode: root.panel-mode; queue-rows: root.queue-rows;
+            entry-id: root.entry-id; artwork: root.artwork; playing: root.playing;
+            can-clear-upcoming: root.can-clear-upcoming;
+            lyric-rows: root.lyric-rows; lyric-line: root.lyric-line; lyric-status: root.lyric-status;
+            translations: root.translations;
+            can-select: root.can-select; has-override: root.has-override; can-lyric-seek: root.can-lyric-seek;
+            reduced-motion: root.reduced-motion;
+            close-panel => { root.close-panel(); }
+            play-entry(id) => { root.play-entry(id); }
+            remove-entry(id) => { root.remove-entry(id); }
+            move-up(id) => { root.move-up(id); }
+            move-down(id) => { root.move-down(id); }
+            clear-upcoming => { root.clear-upcoming(); }
+            choose-lyrics => { root.choose-lyrics(); }
+            clear-lyrics => { root.clear-lyrics(); }
+            lyric-seek(i) => { root.lyric-seek(i); }
+        }
+        GlassPanel {
+            x: root.width - 82px; y: root.height - 46px;
+            width: 72px; height: 36px; material: 1; corner-radius: 18px; tint: root.bloom;
+            background: Ink.reduced-transparency ? root.bloom : #ffffff29;
+            border-color: #ffffff7a;
+            Rectangle {
+                width: 30px; height: 30px; y: 3px; border-radius: 15px;
+                x: root.panel-mode == "queue" ? 39px : 3px;
+                background: #ffffffdb; opacity: root.panel-mode == "" ? 0 : 1;
+                animate x, opacity {duration: Ink.popover; easing: ease-out;}
+            }
+            HorizontalLayout {
+                padding: 0px; spacing: 0px;
+                PlayerButton { glyph: Glyph.lyrics; label: root.panel-mode == "lyrics" ? "关闭歌词" : "显示歌词";
+                    ink: root.panel-mode == "lyrics" ? root.echo : #fffdf8; activate => { root.show-lyrics(); } }
+                PlayerButton { glyph: Glyph.queue; label: root.panel-mode == "queue" ? "关闭待播清单" : "显示待播清单";
+                    ink: root.panel-mode == "queue" ? root.echo : #fffdf8; activate => { root.show-queue(); } }
+            }
+        }
+    }
+    if root.mini-mode: MiniPlayer {
+        width: min(420px, root.width);
+        height: self.panel-mounted ? root.height : min(self.width, root.height);
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        artwork: root.artwork; title-text: root.title-text; artist-text: root.artist-text; playback-label: root.playback-label;
+        entry-id: root.entry-id; elapsed: root.elapsed; total: root.total; progress: root.progress; volume: root.volume;
+        playing: root.playing; preparing-audio: root.preparing-audio; can-seek: root.can-seek;
+        can-next: root.can-next; can-previous: root.can-previous; repeat-label: root.repeat-label;
+        can-clear-upcoming: root.can-clear-upcoming;
+        panel-mode: root.panel-mode; queue-rows: root.queue-rows;
+        lyric-rows: root.lyric-rows; lyric-line: root.lyric-line; lyric-status: root.lyric-status;
+        translations: root.translations;
+        can-select: root.can-select; has-override: root.has-override; can-lyric-seek: root.can-lyric-seek;
+        reduced-motion: root.reduced-motion;
+        expand => { root.mini-mode = false; }
+        close => { root.close(); }
+        show-lyrics => { root.show-lyrics(); }
+        show-queue => { root.show-queue(); }
+        close-panel => { root.close-panel(); }
+        toggle-play => { root.toggle-play(); }
+        previous => { root.previous(); }
+        next => { root.next(); }
+        stop => { root.stop(); }
+        seek(id, v) => { root.seek(id, v); }
+        adjust-volume(v) => { root.adjust-volume(v); }
+        shuffle-upcoming => { root.shuffle-upcoming(); }
+        clear-upcoming => { root.clear-upcoming(); }
+        cycle-repeat => { root.cycle-repeat(); }
+        play-entry(id) => { root.play-entry(id); }
+        remove-entry(id) => { root.remove-entry(id); }
+        move-up(id) => { root.move-up(id); }
+        move-down(id) => { root.move-down(id); }
+        choose-lyrics => { root.choose-lyrics(); }
+        clear-lyrics => { root.clear-lyrics(); }
+        lyric-seek(i) => { root.lyric-seek(i); }
+    }
+}

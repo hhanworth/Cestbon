@@ -1,0 +1,76 @@
+import { AboutSlint } from "std-widgets.slint";
+import { Action, Caption, Heading, Ink } from "components.slint";
+import { MotionPresence, MotionSurface } from "motion-components.slint";
+import { Glyph } from "shell-icons.slint";
+import { SoftwareUpdate } from "software-update.slint";
+
+export component ShellDialog inherits Rectangle {
+    in property <bool> show-dialog: true;
+    in property <string> kind;
+    in property <string> title-text;
+    in property <string> artist;
+    in property <string> album;
+    in property <string> duration-text;
+    in property <string> source;
+    in property <string> identity;
+    callback close();
+    private property <bool> requested: root.show-dialog;
+    private property <string> displayed-kind;
+    init => { root.displayed-kind = root.kind; }
+    changed kind => { if root.kind != "" { root.displayed-kind = root.kind; } }
+    changed show-dialog => { root.requested = root.show-dialog; }
+    public function request-close() { root.requested = false; }
+    presence := MotionPresence {
+        show: root.requested;
+        closed => { root.close(); }
+    }
+    visible: presence.mounted;
+    background: #000000.with-alpha(0.21 * presence.progress);
+    TouchArea { clicked => {root.request-close();} }
+    FocusScope {
+        init => {self.focus();}
+        capture-key-pressed(event) => {if event.text == Key.Escape {root.request-close();return accept;} return root.requested ? reject : accept;}
+        MotionSurface {
+            progress: presence.progress; origin-x: 0.5; origin-y: 0.8;
+            width: min(520px, root.width - 48px);
+            height: root.displayed-kind == "details" ? 345px : root.displayed-kind == "shortcuts" ? 355px : 280px;
+            x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+            material: 2; corner-radius: 20px;
+            TouchArea {}
+            VerticalLayout {
+                padding: 24px; spacing: 14px;
+                HorizontalLayout {
+                    Heading { text: root.displayed-kind == "details" ? "歌曲简介" : root.displayed-kind == "shortcuts" ? "键盘操作" : "cestbon"; horizontal-stretch: 1; }
+                    Action { glyph: Glyph.close; label: "关闭对话框"; icon-only: true; quiet: true; height: 28px; activate => {root.request-close();} }
+                }
+                if root.displayed-kind == "details": VerticalLayout {
+                    spacing: 10px;
+                    Heading {text: root.title-text; font-size: 18px; wrap: word-wrap;}
+                    Caption {text: "艺人　" + root.artist;}
+                    Caption {text: "专辑　" + root.album;}
+                    Caption {text: "时长　" + root.duration-text;}
+                    Caption {text: "来源　" + root.source;}
+                    Caption {text: root.identity; wrap: word-wrap; max-height: 68px; font-size: 11px;}
+                }
+                if root.displayed-kind == "shortcuts": Caption {
+                    text: "空格　播放／暂停\nCtrl + F　搜索\nCtrl + O　打开音乐文件\nCtrl + ← / →　上一首／下一首\nAlt + ← / →　后退／前进 5 秒\nCtrl + ↑ / ↓　提高／降低音量\nCtrl + L　歌词侧栏\nCtrl + J　队列侧栏\nF11　进入／退出全屏\nEsc　关闭侧栏、浮层或播放中视图";
+                    color: Ink.text; wrap: word-wrap; vertical-stretch: 1;
+                }
+                if root.displayed-kind == "about": VerticalLayout {
+                    spacing: 12px;
+                    Caption {text: "版本 " + SoftwareUpdate.current-version; color: Ink.text;}
+                    Caption {text: "面向 Linux 的原生音乐播放器。\n聆听本地音乐，浏览你的音乐资料库。"; wrap: word-wrap; color: Ink.text;}
+                    Caption {text: "Apple Music 为可选的音乐来源。"; wrap: word-wrap;}
+                    AboutSlint {}
+                }
+                Rectangle {vertical-stretch: 1;}
+                HorizontalLayout {
+                    alignment: end; spacing: 8px;
+                    if root.displayed-kind == "about": Action {label: SoftwareUpdate.entry; activate => { root.request-close(); SoftwareUpdate.open(); }}
+                    Action {label: "完成"; primary: true; activate => {root.request-close();}}
+                }
+            }
+            if !root.requested: TouchArea {}
+        }
+    }
+}

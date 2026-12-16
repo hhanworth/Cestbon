@@ -1,0 +1,125 @@
+import { MusicMenu } from "music-menu.slint";
+import { CloudLibrary } from "cloud-library.slint";
+import { RowBand, ScrollView, WindowedRows } from "scrolling.slint";
+import { Caption, Heading, Ink, Pressable } from "components.slint";
+import { FacetRow, LibraryAlbumMenu } from "local-detail.slint";
+import { MoreButton, MusicRow } from "shell-collection.slint";
+import { Art } from "search-results.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+import { SelectionRow } from "selection-row.slint";
+import { ArtworkDemand } from "library-artwork.slint";
+
+component LibraryShelf inherits Rectangle {
+    in property <[FacetRow]> rows;
+    in property <bool> artists;
+    callback open(string);
+    private property <length> size: root.artists ? 104px : 172px;
+    height: root.artists ? 220px : 332px;
+    Heading { height: 28px; text: root.artists ? "艺人" : "专辑"; font-size: 18px; }
+    shelf := ScrollView {
+        y: 40px; height: root.height - 60px;
+        horizontal-scrollbar-policy: always-off; vertical-scrollbar-policy: always-off; page-buttons: true; page-label: root.artists ? "艺人" : "专辑"; page-button-y: (root.size - 44px) / 2;
+        content-width: max(self.width,root.rows.length * (root.size + 20px) - 20px);
+        content-height: self.height;
+        for item[i] in root.rows: card := Pressable {
+            x: i * (root.size + 20px); width: root.size; height: parent.height;
+            ArtworkDemand { artwork-key: item.id; height: root.size;
+                in-viewport: card.x + shelf.content-x + card.width > 0px && card.x + shelf.content-x < shelf.width; }
+            accessible-label: "查看资料库" + (root.artists ? "艺人：" : "专辑：") + item.name;
+            activate => { root.open(item.id); }
+            context(pos) => { if !root.artists { album-menu.at(pos); } }
+            album-menu := LibraryAlbumMenu { resource-id: item.id; open => {root.open(item.id);} }
+            Art { width: root.size; hit: {id:item.id, title:item.name, detail:item.artist, kind:root.artists ? "艺人" : "专辑", cover:item.cover, share-url:""}; }
+            Rectangle {
+                width: root.size; height: root.size; border-radius: root.artists ? root.size / 2 : 6px;
+                background: #000000; opacity: card.held ? 0.16 : 0;
+                animate opacity { duration: Ink.feedback; }
+            }
+            Caption { y: root.size + 7px; height: root.artists ? 38px : 40px; width: parent.width;
+                text: item.name; font-size: 13px; color: Ink.text; wrap: word-wrap;
+                vertical-alignment: top; horizontal-alignment: root.artists ? center : left;
+            }
+            if !root.artists: Caption { y: root.size + 48px; height: 18px; width: parent.width; text: item.artist; font-size: 12px; }
+        }
+    }
+}
+
+export component LibrarySearchResults inherits ScrollView {
+    in property <[FacetRow]> albums;
+    in property <[FacetRow]> artists;
+    in property <[MusicRow]> rows;
+    in property <length> content-inset: 20px;
+    callback open-facet(string,string);
+    callback play(string);
+    callback queue(string,bool);
+    private property <int> selected: -1;
+    changed rows => { root.selected = -1; }
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.width;
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        x: root.content-inset; width: max(0px,root.width - root.content-inset - 18px);
+        height: self.preferred-height; spacing: 0px; padding-bottom: 90px;
+        if root.artists.length > 0: LibraryShelf { rows: root.artists; artists: true; open(id) => { root.open-facet("artist",id); } }
+        if root.albums.length > 0: LibraryShelf { rows: root.albums; open(id) => { root.open-facet("album",id); } }
+        if root.rows.length > 0: Heading { text: "歌曲"; font-size: 18px; height: 40px; }
+        songs := WindowedRows {
+            pitch: 52px; total: root.rows.length;
+            viewport-top: root.absolute-position.y; viewport-height: root.height;
+            for group in songs.groups: band := RowBand {
+                band: group; lines: songs.lines; pitch: songs.pitch;
+                for offset in songs.count(group): track := Rectangle {
+                    private property <int> index: band.first + offset;
+                    private property <MusicRow> data: root.rows[self.index];
+                    cache-rendering-hint: Ink.native-glass;
+                    y: offset * songs.pitch; width: band.width; height: songs.pitch;
+                    menu := MusicMenu {
+                        resource-id: track.data.id;
+                        opening => {root.selected = track.index;}
+                        play => {root.play(track.data.id);}
+                        queue(next) => {root.queue(track.data.id, next);}
+                        song := SelectionRow {
+                            context(pos) => {menu.at(pos);}
+                            label: "选择资料库歌曲：" + track.data.title;
+                            selected: root.selected == track.index;
+                            background: self.held ? Ink.text.with-alpha(0.12) : self.selected ? Ink.selected
+                                : transparent;
+                            select => { root.selected = track.index; }
+                            activate => { root.play(track.data.id); }
+                            changed focused => {
+                                if self.focused {
+                                    let top = songs.y + band.y + track.y;
+                                    if top < -root.content-y { root.content-y = -top; }
+                                    else if top + track.height > -root.content-y + root.visible-height {
+                                        root.content-y = root.visible-height - top - track.height;
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout { padding-left: 8px; padding-right: 38px; spacing: 12px; cross-axis-alignment: center;
+                            play-song := Pressable {
+                                context(pos) => {menu.at(pos);}
+                                width: 36px; height: 36px; accessible-label: "播放：" + track.data.title; activate => { root.play(track.data.id); }
+                                border-radius: 6px;
+                                background: self.held ? Ink.selected : self.hovered ? Ink.raised : transparent;
+                                animate background { duration: Ink.feedback; }
+                                Icon { width: 20px; x: 8px; y: 8px; glyph: play-song.hovered ? Glyph.play : Glyph.song; ink: Ink.muted; }
+                            }
+                            VerticalLayout { alignment: center; horizontal-stretch: 1; spacing: 1px;
+                                Caption { text: track.data.title; color: Ink.text; font-size: 13px; }
+                                Caption { text: track.data.detail; font-size: 12px; }
+                            }
+                            Caption { text: track.data.duration; font-size: 12px; }
+                        }
+                        row-more := MoreButton { context(pos) => {menu.at(pos);} x: parent.width - self.width; y: 13px; label: "资料库歌曲操作：" + track.data.title;
+                            opacity: song.hovered || song.selected || play-song.hovered || self.hovered || self.focused ? 1 : 0;
+                            animate opacity { duration: Ink.feedback; }
+                            activate => { root.selected = track.index; menu.show({x:self.x,y:self.y+self.height}); }
+                        }
+                    }
+                    Rectangle { x: 56px; y: 51px; width: parent.width - 56px; height: 0.5px; background: Ink.line; }
+                }
+            }
+        }
+    }
+}

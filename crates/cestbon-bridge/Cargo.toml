@@ -1,0 +1,21 @@
+[package]
+name = "cestbon-bridge"
+description = "Apple Music catalog, account, library and playback services"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cestbon-application.workspace = true
+cestbon-audio.workspace = true
+cestbon-lyrics.workspace = true
+cestbon-apple-native = { path = "../cestbon-apple-native" }
+cestbon-domain.workspace = true
+cestbon-apple-catalog = { path = "../cestbon-apple-catalog" }
+cestbon-token = { path = "../cestbon-token" }
+serde.workspace = true
+tokio = { workspace = true, features = ["time", "fs"] }
+serde_json.workspace = true
+reqwest.workspace = true
+url.workspace = true
+tracing.workspace = true

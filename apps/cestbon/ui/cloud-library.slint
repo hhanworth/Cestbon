@@ -1,0 +1,168 @@
+import { LineEdit } from "std-widgets.slint";
+import { Action, Caption, Heading, Ink, Pressable } from "components.slint";
+import { MotionPresence, MotionSurface } from "motion-components.slint";
+import { ListView } from "scrolling.slint";
+
+export struct PlaylistRow { id: string, name: string, editable: bool, cover: image }
+export struct SongChoice { id: string, title: string, artist: string }
+
+export global CloudLibrary {
+    in-out property <bool> signed-in;
+    in-out property <bool> busy;
+    out property <bool> available: signed-in && !busy;
+    in-out property <string> message;
+    in-out property <string> error;
+    in-out property <string> dialog;
+    in-out property <string> target;
+    in-out property <string> target-name;
+    in-out property <[string]> tracks;
+    in-out property <[string]> queue-tracks;
+    in-out property <bool> queue-supported;
+    in-out property <[PlaylistRow]> playlists;
+    in-out property <[PlaylistRow]> recent;
+    in-out property <string> source-kind;
+    in-out property <string> source-id;
+    callback favorite(string, string);
+    pure callback song-url(string) -> string;
+    callback share-song(string);
+    callback add(string, string);
+    callback append-collection(string, string, string);
+    callback play-collection(string, string, string);
+    callback play-station(string, string);
+    callback show-artist(string, string);
+    callback details(string, string, string, string, string);
+    pure callback destinations([PlaylistRow], string) -> [PlaylistRow];
+    callback create(string, [string]);
+    callback append(string, [string]);
+    pure callback songs(string) -> [SongChoice];
+    pure callback filter([PlaylistRow], string, bool) -> [PlaylistRow];
+    public pure function is-track(id: string) -> bool {
+        return id.starts-with("apple-music:song:") || id.starts-with("apple-music:library-song:")
+            || id.starts-with("apple-music:music-video:") || id.starts-with("apple-music:library-music-video:");
+    }
+    public pure function can-add(kind: string) -> bool {
+        return kind == "歌曲" || kind == "专辑" || kind == "播放列表";
+    }
+    public function start(mode: string, ids: [string]) {
+        if !available { return; }
+        source-kind = "";
+        source-id = "";
+        tracks = ids;
+        error = "";
+        message = "";
+        dialog = mode;
+    }
+    public function add-collection(kind: string, id: string, list: string) {
+        if !available { return; }
+        if list == "" {
+            start("new", []);
+            source-kind = kind;
+            source-id = id;
+        } else { append-collection(kind, id, list); }
+    }
+    public function add-songs(id: string, name: string) {
+        target = id;
+        target-name = name;
+        start("songs", []);
+    }
+    public function dismiss() {
+        dialog = "";
+        tracks = [];
+        source-kind = "";
+        source-id = "";
+        target = "";
+        target-name = "";
+        error = "";
+    }
+}
+
+export component PlaylistDialog inherits Rectangle {
+    pure callback contains([string], string) -> bool;
+    pure callback toggle([string], string) -> [string];
+    private property <string> query;
+    private property <string> draft;
+    private property <bool> creating: CloudLibrary.dialog == "new";
+    private property <[SongChoice]> songs: CloudLibrary.dialog == "songs" ? CloudLibrary.songs(root.query) : [];
+    function cancel() { if !CloudLibrary.busy { CloudLibrary.dismiss(); } }
+    function create() {
+        if CloudLibrary.available && root.draft != "" { CloudLibrary.create(root.draft, CloudLibrary.tracks); }
+    }
+    presence := MotionPresence { show: true; }
+    background: #000000.with-alpha(0.21 * presence.progress);
+    TouchArea { clicked => { root.cancel(); } }
+    FocusScope {
+        init => { self.focus(); }
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            return reject;
+        }
+        key-pressed(event) => { return accept; }
+        MotionSurface {
+            progress: presence.progress; origin-x: 0.5; origin-y: 0.6;
+            width: min(460px, root.width - 48px); height: root.creating ? 256px : min(480px, root.height - 40px);
+            x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+            material: 2; corner-radius: 20px;
+            TouchArea {}
+            VerticalLayout {
+                padding: 24px; spacing: 12px;
+                Heading { font-size: 21px; text: root.creating ? "新建播放列表" : "添加歌曲"; }
+                Caption { text: root.creating ? "Apple Music" + (CloudLibrary.source-kind != "" ? " · 整" + (CloudLibrary.source-kind == "专辑" ? "张专辑" : "个播放列表") : CloudLibrary.tracks.length > 0 ? " · " + CloudLibrary.tracks.length + " 首歌曲" : "") : CloudLibrary.target-name; }
+                if root.creating: LineEdit {
+                    init => { self.focus(); }
+                    text <=> root.draft; placeholder-text: "播放列表名称"; accessible-label: "播放列表名称";
+                    enabled: !CloudLibrary.busy; accepted => { root.create(); }
+                }
+                if !root.creating: LineEdit {
+                    init => { self.focus(); }
+                    text <=> root.query; placeholder-text: "在云端资料库中查找歌曲";
+                    accessible-label: self.placeholder-text; enabled: !CloudLibrary.busy;
+                }
+                if !root.creating: tracks-list := ListView {
+                    vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+                    for song[i] in root.songs: choice := Pressable {
+                        private property <bool> picked: root.contains(CloudLibrary.tracks, song.id);
+                        height: 44px; border-radius: 7px; accessible-label: "选择歌曲：" + song.title;
+                        enabled: CloudLibrary.available; background: self.picked ? Ink.selected : self.hovered ? Ink.line : transparent;
+                        activate => { CloudLibrary.tracks = root.toggle(CloudLibrary.tracks, song.id); }
+                        changed focused => { if self.focused { tracks-list.reveal-row(i, 44px); } }
+                        HorizontalLayout { padding-left: 8px; padding-right: 16px; spacing: 10px; cross-axis-alignment: center;
+                            VerticalLayout { horizontal-stretch: 1; alignment: center;
+                                Caption { text: song.title; color: Ink.text; }
+                                Caption { text: song.artist; font-size: 11px; }
+                            }
+                            Caption { text: choice.picked ? "✓" : "+"; color: Ink.accent; font-size: 19px; width: 20px; }
+                        }
+                    }
+                }
+                if !root.creating && root.songs.length == 0: Caption {
+                    text: root.query != "" ? "未找到匹配项" : "云端资料库中没有歌曲";
+                    horizontal-alignment: center;
+                }
+                if root.creating: Rectangle { vertical-stretch: 1; }
+                if CloudLibrary.error != "": Caption { text: CloudLibrary.error; color: Ink.accent; wrap: word-wrap; max-height: 38px; }
+                HorizontalLayout { alignment: end; spacing: 10px;
+                    Action { label: CloudLibrary.busy ? "正在保存…" : "取消"; quiet: true; enabled: !CloudLibrary.busy; activate => { root.cancel(); } }
+                    if root.creating: Action { label: "创建"; primary: true; enabled: CloudLibrary.available && root.draft != ""; activate => { root.create(); } }
+                    if !root.creating: Action {
+                        label: "添加 " + CloudLibrary.tracks.length + " 首"; primary: true;
+                        enabled: CloudLibrary.available && CloudLibrary.tracks.length > 0;
+                        activate => { CloudLibrary.append(CloudLibrary.target, CloudLibrary.tracks); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CloudNotice inherits Rectangle {
+    private property <string> status: CloudLibrary.busy ? "正在更新 Apple Music…" : CloudLibrary.error != "" ? CloudLibrary.error : CloudLibrary.message;
+    visible: CloudLibrary.dialog == "" && root.status != "";
+    width: min(480px, label.preferred-width + 36px); height: 38px; border-radius: 19px;
+    background: Ink.light-theme ? #252529 : #f5f5f7;
+    label := Caption { x: 18px; width: parent.width - 36px; height: parent.height; text: root.status;
+        horizontal-alignment: center; color: Ink.light-theme ? #ffffff : #232323; }
+    changed status => { if root.visible && !CloudLibrary.busy { timeout.restart(); } }
+    timeout := Timer { interval: 4200ms; running: root.visible && !CloudLibrary.busy;
+        triggered => { CloudLibrary.message = ""; CloudLibrary.error = ""; }
+    }
+}

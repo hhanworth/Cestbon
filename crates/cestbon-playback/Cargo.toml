@@ -1,0 +1,10 @@
+[package]
+name = "cestbon-playback"
+description = "Deterministic queue and playback state model for Cestbon"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cestbon-domain.workspace = true
+fastrand.workspace = true

@@ -1,0 +1,269 @@
+import { ScrollView, RowBand, WindowedRows } from "scrolling.slint";
+import { ArtworkDemand, LibraryArt } from "library-artwork.slint";
+import { Caption, CoverView, Ink, Pressable } from "components.slint";
+import { MusicRow } from "shell-collection.slint";
+import { CloudLibrary } from "cloud-library.slint";
+import { MusicMenu } from "music-menu.slint";
+import { PlaybackModes, PlayerButton } from "shell-player.slint";
+import { MotionPresence } from "motion-components.slint";
+import { Glyph, Icon } from "shell-icons.slint";
+
+export global QueueHistory {
+    in-out property <[MusicRow]> rows;
+    in-out property <string> current-track;
+    in-out property <bool> can-clear;
+    callback clear();
+    callback play(string);
+    callback enqueue-next(string);
+}
+
+component QueueHeading inherits Rectangle {
+    in property <color> ink;
+    in property <bool> history;
+    in property <bool> auto;
+    in property <bool> sidebar;
+    in property <bool> clearable;
+    in property <bool> jump-enabled;
+    in property <string> status;
+    callback jump();
+    callback clear();
+    callback close-panel();
+    height: root.auto || root.status != "" ? 56px : 38px;
+    if root.auto: Rectangle {
+        x: 16px; width: parent.width - 32px;
+        if PlaybackModes.station != "": Icon { x: 1px; y: 6px; width: 20px; glyph: Glyph.radio; ink: root.ink; }
+        if PlaybackModes.station == "": Path {
+            x: 1px; y: 11px; width: 21px; height: 11px; viewbox-width: 24; viewbox-height: 13;
+            fill: transparent; stroke: root.ink; stroke-width: 2.3px; stroke-line-cap: round;
+            commands: "M12 6.5C9.6 3.5 8 1.5 6 1.5A5 5 0 1 0 6 11.5C8 11.5 10 9.3 12 6.5C14 3.7 16 1.5 18 1.5A5 5 0 1 1 18 11.5C16 11.5 14 9 12 6.5Z";
+        }
+        Caption { x: 28px; y: 6px; height: 21px; width: parent.width - self.x; text: PlaybackModes.station == "" ? "自动连播" : PlaybackModes.station; color: root.ink; font-size: 15px; font-weight: 700; }
+        Caption { x: 0px; y: 26px; height: 19px; width: parent.width;
+            text: PlaybackModes.recommendation-status != "" ? PlaybackModes.recommendation-status : PlaybackModes.station != "" ? "来自 Apple Music 电台" : "将播放类似歌曲";
+            color: root.ink.with-alpha(0.57); font-size: 12px; }
+    }
+    if !root.auto: HorizontalLayout {
+        x: 16px; width: parent.width - 30px; height: root.height; spacing: 6px; cross-axis-alignment: center;
+        Pressable {
+            horizontal-stretch: 1; height: root.height; enabled: root.jump-enabled;
+            accessible-label: root.history ? "返回待播曲目" : "查看播放历史";
+            activate => {root.jump();}
+            Caption { text: root.history ? "历史记录" : "继续播放"; color: root.ink;
+                x: 0px; y: root.status == "" ? 0px : 6px; width: parent.width; height: root.status == "" ? parent.height : 21px;
+                font-size: 15px; font-weight: 700; }
+            if root.status != "": Caption {
+                x: 0px; y: 26px; height: 19px; width: parent.width; text: root.status; font-size: 12px; color: root.ink.with-alpha(0.62);
+                Tooltip { text: @markdown("\{root.status}"); }
+            }
+        }
+        Pressable {
+            width: 34px; height: 28px; enabled: root.clearable;
+            accessible-label: root.history ? "清除播放历史" : "清空待播曲目";
+            Caption { text: "清除"; color: Ink.light-theme ? #ff2347 : #ff375f; font-size: 13px;
+                opacity: !parent.enabled ? 0.38 : parent.held ? 0.55 : 1; font-weight: 500; }
+            activate => {root.clear();}
+        }
+        if root.sidebar: PlayerButton {
+            width: 20px; height: 24px; icon-size: 12px; glyph: Glyph.close;
+            label: "关闭侧栏"; ink: root.ink; idle-opacity: 0.56; activate => {root.close-panel();}
+        }
+    }
+}
+
+component QueueSong inherits Rectangle {
+    in property <MusicRow> item;
+    in property <string> track-id;
+    in property <string> top-entry;
+    in property <bool> history;
+    in property <bool> current: root.history && root.item.id == QueueHistory.current-track;
+    in property <bool> last;
+    in property <bool> first;
+    in property <color> ink;
+    in property <image> artwork;
+    in property <bool> in-viewport;
+    in property <bool> reduced-motion;
+    callback play-entry(string);
+    callback remove-entry(string);
+    callback move-up(string);
+    callback move-down(string);
+    private property <bool> active: play.hovered || play.focused || options.hovered || options.focused || drag-hover.has-hover;
+    private property <color> secondary: root.ink.with-alpha(0.51);
+    height: 48px;
+    cache-rendering-hint: Ink.native-glass;
+    function play-song(id: string) {
+        if root.history { QueueHistory.play(id); } else { root.play-entry(id); }
+    }
+    song-menu := MusicMenu {
+        private property <string> entry;
+        resource-id: root.track-id; can-queue: false; queue-row: !root.history;
+        first: root.first; last: root.last; history: root.history; upcoming: !root.history;
+        can-describe: true; has-artist: root.item.artist != ""; has-album: root.item.album != "";
+        copy-text: root.item.title + (root.item.artist == "" ? "" : " — " + root.item.artist);
+        share-url: CloudLibrary.song-url(root.track-id);
+        share => {CloudLibrary.share-song(self.share-url);}
+        closed => {options.focus();}
+        opening => {self.entry = root.item.id;}
+        play => {root.play-song(self.entry);}
+        extra(action) => {
+            if action == "history-next" {QueueHistory.enqueue-next(self.entry);}
+            if action == "top" && root.top-entry != "" {PlaybackModes.drop(PlaybackModes.drag(self.entry),root.top-entry);}
+            if action == "details" {PlaybackModes.details(self.entry);}
+            if action == "album" {PlaybackModes.explore(root.track-id, "album", root.item.album);}
+            if action == "artist" {PlaybackModes.explore(root.track-id, "artist", root.item.artist);}
+            if action == "up" {root.move-up(self.entry);}
+            if action == "down" {root.move-down(self.entry);}
+            if action == "remove" {root.remove-entry(self.entry);}
+        }
+    }
+    play := Pressable {
+        context(pos) => {song-menu.at(pos);}
+        x: 8px; y: 1px; width: max(1px, root.width - 57px); height: 46px; border-radius: 7px;
+        accessible-label: (root.current ? "当前曲目：" : root.history ? "历史记录：" : "播放：") + root.item.title + "，" + root.item.detail;
+        background: self.held ? root.ink.with-alpha(0.10) : transparent;
+        activate => { root.play-song(root.item.id); }
+        jacket := Rectangle {
+            x: 8px; y: 6px; width: 34px; height: 34px; border-radius: 5px; clip: true;
+            private property <image> cover: root.current && root.artwork.width > 0 ? root.artwork : LibraryArt.queue-cover(LibraryArt.queue-covers, root.item.id);
+            ArtworkDemand { artwork-key: "queue:" + root.item.id; in-viewport: root.in-viewport && (!root.current || root.artwork.width == 0); }
+            if jacket.cover.width > 0: CoverView { cover: jacket.cover; width: 34px; border-radius: 5px; }
+            if jacket.cover.width == 0: Rectangle {
+                background: Ink.light-theme ? #e5e5e7 : #26252b;
+                Icon { glyph: Glyph.song; ink: Ink.light-theme ? #bcbcc0 : #75747b; x: 7px; y: 7px; width: 20px; }
+            }
+            Rectangle {
+                background: #00000056; opacity: play.hovered || play.focused ? 1 : 0;
+                animate opacity {duration: Ink.feedback;}
+                Icon { glyph: Glyph.play; width: 15px; ink: white; }
+            }
+        }
+        Caption { x: 54px; y: 6px; height: 18px; width: max(1px, parent.width - 57px);
+            text: root.item.title; color: root.ink.with-alpha(0.84); font-size: 13px; font-weight: 500; }
+        Caption { x: 54px; y: 23px; height: 16px; width: max(1px, parent.width - 57px);
+            text: root.item.album == "" || root.item.album == "未知专辑" ? root.item.artist : root.item.artist + " — " + root.item.album;
+            color: root.secondary; font-size: 11px; font-weight: 500; }
+    }
+    drag-hover := TouchArea { x: root.width - 23px; width: 12px; height: 48px; }
+    if !root.history: DragArea {
+        x: drag-hover.x; width: 12px; height: 48px;
+        allow-move: true; data: PlaybackModes.drag(root.item.id);
+        Caption { text: "⠿"; horizontal-alignment: center; color: root.secondary; opacity: root.active ? 0.75 : 0; }
+    }
+    if !root.history: DropArea {
+        width: root.width; height: 48px;
+        can-drop(event) => { return PlaybackModes.accept(event.data) ? DragAction.move : DragAction.none; }
+        dropped(event) => { PlaybackModes.drop(event.data,root.item.id); return DragAction.move; }
+        if self.has-drag: Rectangle { y: 0px; height: 2px; background: Ink.navigation; }
+    }
+    options := PlayerButton {
+        context(pos) => {song-menu.at(pos);}
+        x: root.width - 59px; y: 10px; width: 28px; height: 28px; icon-size: 18px;
+        glyph: Glyph.more; hover-background: false; ink: root.active ? Ink.navigation : root.ink;
+        idle-opacity: root.active ? 1 : 0.55; label: (root.history ? "历史曲目操作：" : "曲目操作：") + root.item.title;
+        activate => { song-menu.at({x: self.absolute-position.x, y: self.absolute-position.y + self.height}); }
+    }
+    if !root.last: Rectangle { x: 62px; y: 47px; width: max(0px, root.width - 92px); height: 1px; background: root.ink.with-alpha(0.11); }
+}
+
+export component QueuePane inherits Rectangle {
+    in property <[MusicRow]> rows;
+    in property <string> entry-id;
+    in property <image> artwork;
+    in property <bool> can-clear-upcoming;
+    in property <bool> immersive;
+    in property <bool> sidebar;
+    in property <bool> reduced-motion: Ink.reduced-motion;
+    callback close-panel();
+    callback play-entry(string);
+    callback remove-entry(string);
+    callback move-up(string);
+    callback move-down(string);
+    callback clear-upcoming();
+    private property <color> ink: root.immersive ? #fffdf8 : Ink.text;
+    private property <int> start: clamp(PlaybackModes.upcoming-index, 0, root.rows.length);
+    private property <int> split: PlaybackModes.recommendation-index < 0 ? root.rows.length : clamp(PlaybackModes.recommendation-index, root.start, root.rows.length);
+    private property <int> manual: root.split - root.start;
+    private property <bool> show-auto: (PlaybackModes.autoplay || PlaybackModes.station != "") && (root.entry-id != "" || PlaybackModes.recommendation-status != "" || root.split < root.rows.length);
+    private property <bool> only-auto: root.show-auto && root.manual == 0;
+    private property <bool> empty: !root.show-auto && root.manual == 0;
+    private property <string> status: root.show-auto && root.manual * 48px + 118px > root.height ? PlaybackModes.recommendation-status : "";
+    private property <length> title-height: root.only-auto || root.status != "" ? 56px : 38px;
+    private property <length> bottom-inset: root.immersive ? 66px : 12px;
+    private property <length> history-height: QueueHistory.rows.length == 0 ? 0px : QueueHistory.rows.length * 48px + 24px + 56px;
+    private property <bool> past: list.content-y > -root.history-height + 0.5px;
+    private property <length> auto-top: root.manual * 48px + (root.show-auto && root.manual > 0 ? 24px : 0px);
+    private property <length> auto-rows-top: root.auto-top + (root.show-auto && !root.only-auto ? 56px : 0px);
+    function follow() { list.content-y = -root.history-height; }
+    init => { root.follow(); }
+    changed entry-id => {root.follow();}
+    private property <int> history-count: QueueHistory.rows.length;
+    changed history-count => {root.follow();}
+    recommendations := MotionPresence {
+        show: root.show-auto && root.split < root.rows.length;
+        reduced-motion: root.reduced-motion;
+    }
+    list := ScrollView {
+        accessible-role: AccessibleRole.list;
+        // 滚动位置由视口尺寸约束，切换历史标题时保持视口几何不变。
+        x: 0px; y: root.title-height;
+        height: max(0px, root.height - self.y); width: root.width;
+        content-width: self.width;
+        content-height: root.history-height + max(self.height, root.auto-rows-top + (root.rows.length - root.split) * 48px + root.bottom-inset);
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: self.content-height > self.height ? always-on : always-off;
+        subdued-scrollbars: true; scrollbar-ink: root.ink;
+        vertical-scrollbar-inset-bottom: root.immersive ? root.bottom-inset : 0px;
+        accessible-label: "待播清单";
+        // 历史、手动待播和推荐各自使用固定行距，标题始终位于行带之外。
+        for section in [0,1,2]: songs := WindowedRows {
+            x: 0px; y: section == 0 ? 0px : root.history-height + (section == 2 ? root.auto-rows-top : 0px);
+            width: list.width; pitch: 48px;
+            opacity: section == 2 ? recommendations.progress : 1;
+            total: section == 0 ? QueueHistory.rows.length : section == 1 ? root.manual : root.rows.length - root.split;
+            viewport-top: list.absolute-position.y; viewport-height: list.height;
+            for group in songs.groups: band := RowBand {
+                band: group; lines: songs.lines; pitch: songs.pitch;
+                for local in songs.count(group): song := QueueSong {
+                    private property <int> pos: band.first + local;
+                    private property <int> queue-index: (section == 1 ? root.start : root.split) + self.pos;
+                    y: local * songs.pitch; x: 0px; width: band.width;
+                    history: section == 0;
+                    item: self.history ? QueueHistory.rows[songs.total - self.pos - 1]
+                        : root.rows[self.queue-index];
+                    track-id: self.history ? self.item.id : CloudLibrary.queue-tracks[self.queue-index];
+                    top-entry: self.history ? "" : root.rows[section == 1 ? root.start : root.split].id;
+                    first: self.pos == 0; last: self.pos + 1 == songs.total;
+                    ink: root.ink; artwork: root.artwork; reduced-motion: root.reduced-motion;
+                    opacity: root.immersive ? clamp((list.absolute-position.y + list.height - self.absolute-position.y - 12px) / 56px, 0, 1) : 1;
+                    in-viewport: self.absolute-position.y + self.height > list.absolute-position.y && self.absolute-position.y < list.absolute-position.y + list.height;
+                    play-entry(id) => {root.play-entry(id);}
+                    remove-entry(id) => {root.remove-entry(id);}
+                    move-up(id) => {root.move-up(id);}
+                    move-down(id) => {root.move-down(id);}
+                }
+            }
+        }
+        if root.past && !root.empty: QueueHeading {
+            x: 0px; y: root.history-height - root.title-height; width: list.width;
+            ink: root.ink; auto: root.only-auto; clearable: root.can-clear-upcoming;
+            clear => {root.clear-upcoming();}
+        }
+        if root.show-auto && !root.only-auto: QueueHeading {
+            x: 0px; y: root.history-height + root.auto-top; width: list.width; ink: root.ink; auto: true;
+        }
+        if root.empty: Caption {
+            x: 12px; y: root.history-height + max(0px, (list.height - 48px) / 2); width: max(0px,list.width - 24px); height: 48px;
+            text: "播放歌曲并在此处查看队列。"; color: root.ink.with-alpha(0.72); font-size: 12px; horizontal-alignment: center;
+        }
+    }
+    QueueHeading {
+        x: 0px; y: 0px; width: root.width; height: root.title-height; ink: root.ink;
+        history: root.past; auto: !root.past && root.only-auto; sidebar: root.sidebar;
+        status: root.past ? "" : root.status;
+        jump-enabled: root.history-height > 0px;
+        jump => { if root.past { root.follow(); } else {list.content-y = min(0px, -root.history-height + list.height - 48px);} }
+        clearable: root.past ? QueueHistory.can-clear : root.can-clear-upcoming;
+        clear => {if root.past { QueueHistory.clear(); } else {root.clear-upcoming();}}
+        close-panel => {root.close-panel();}
+    }
+    Rectangle { x: 0px; y: list.y - 1px; width: max(0px,root.width - 17px); height: 1px; background: root.ink.with-alpha(0.14); }
+}
